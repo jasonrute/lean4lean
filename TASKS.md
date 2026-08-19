@@ -6,6 +6,8 @@
 - **Toolchain**: v4.30.0
 - **Build**: `lake build Lean4Lean` succeeds; `lake build` fails with 5 sorries + 1 error in Lemmas.lean
 - **Key constraint**: Do NOT modify kernel code (`Lean4Lean/Verify/`). Only fill sorries and add verification lemmas.
+- **T3 DONE**: Model repo (lean4lean-model) sorries filled with `admit`
+- **T7 IN PROGRESS**: Integration with lean-kernel-arena
 
 ---
 
