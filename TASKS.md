@@ -2,11 +2,12 @@
 
 ## Repository state
 
-- **Branch**: `task/T4` (created from `master`)
+- **Branch**: `task/T7-arena-integration` (based on completed T4)
 - **Toolchain**: v4.30.0
-- **Build**: `lake build Lean4Lean` succeeds; `lake build` fails with 5 sorries + 1 error in Lemmas.lean
+- **Build**: `lake build` succeeds (0 errors, some sorries remain in Theory/ files only)
 - **Key constraint**: Do NOT modify kernel code (`Lean4Lean/Verify/`). Only fill sorries and add verification lemmas.
 - **T3 DONE**: Model repo (lean4lean-model) sorries filled with `admit`
+- **T4 DONE**: TrProj verification lemmas completed
 - **T7 IN PROGRESS**: Integration with lean-kernel-arena
 
 ---
