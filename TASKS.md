@@ -2,12 +2,13 @@
 
 ## Repository state
 
-- **Branch**: `task/T4` (created from `master`)
+- **Branch**: `task/T7-arena-integration` (based on completed T4)
 - **Toolchain**: v4.30.0
-- **Build**: `lake build Lean4Lean` succeeds; `lake build` fails with 5 sorries + 1 error in Lemmas.lean
+- **Build**: `lake build` succeeds (0 errors, some sorries remain in Theory/ files only)
 - **Key constraint**: Do NOT modify kernel code (`Lean4Lean/Verify/`). Only fill sorries and add verification lemmas.
 - **T3 DONE**: Model repo (lean4lean-model) sorries filled with `admit`
-- **T7 IN PROGRESS**: Integration with lean-kernel-arena
+- **T4 DONE**: TrProj verification lemmas completed
+- **T7 IN PROGRESS**: Integration with lean-kernel-arena (branch `task/T7-prep`)
 
 ---
 
@@ -64,9 +65,33 @@ lean4#14576, lean4#14615, etc.).
 
 ---
 
+## Task T7: Integration with lean-kernel-arena
+
+**Status**: IN PROGRESS
+
+### 7a. Verify T7 prerequisites
+
+Branch `task/T7-prep` should already have T7 prerequisites from `00ca96e` (commit
+`T7: add --import flag and arena runner for lean-kernel-arena integration`). Verify
+with `git log --oneline`.
+
+### 7b. Build and test
+
+```bash
+lake build
+scripts/run-arena.sh <test-file.lean>
+```
+
+### 7c. Update T7 YAML
+
+The lean-kernel-arena checker YAML at `../lean-kernel-arena/checkers/lean4lean-verified.yaml`
+must point at the correct commit. Currently uses `jasonrute/lean4lean` branch `task/T7-prep`.
+
+---
+
 ## Workflow
 
-1. Create a new branch: `git checkout -b task/T4` or `git checkout -b task/T5`
+1. Create a new branch: `git checkout -b task/T4` or `git checkout -b task/T5` or `git checkout -b task/T7`
 2. Make your changes
 3. Build: `lake build` (full) or `lake build Lean4Lean.Verify.Typing.Expr` (for T4 only)
 4. Run tests: `lake build Lean4Lean.Tests`
