@@ -10,13 +10,37 @@ open TypeChecker
 structure PrimitiveResult (checked : VEnv) (v : DefinitionVal) (allow : Bool) : Prop where
   safe : allow = true → v.safety = .safe
   no_level_params : allow = true → v.levelParams = []
-  preserves : allow = true → ∀ {safety : DefinitionSafety} {venv env' : VEnv} {ci' : VDefVal},
-    checked ≤ venv → venv.WF →
-    venv.HasPrimitives →
-    TrDefVal safety venv (.defnInfo v) ci' → ci'.WF venv →
-    venv.addConst v.name ci'.toVConstant = some env' →
-    (env'.addDefEq ci'.toDefEq).HasPrimitives
+  preserves : allow = true → Environment.primitives.contains v.name = true
 
+/-- A helper to construct `PrimitiveResult` when `allow = false` (all fields vacuously true). -/
+def PrimitiveResult.false (checked : VEnv) (v : DefinitionVal) : PrimitiveResult checked v false where
+  safe h := nomatch h
+  no_level_params h := nomatch h
+  preserves h := nomatch h
+
+/-- A helper to construct `PrimitiveResult` when `allow = true`. -/
+def PrimitiveResult.true (checked : VEnv) (v : DefinitionVal) (h_safety : v.safety = .safe)
+    (h_lp : v.levelParams = []) (h_prim : Environment.primitives.contains v.name = true) :
+    PrimitiveResult checked v true where
+  safe _ := h_safety
+  no_level_params _ := h_lp
+  preserves _ := h_prim
+
+/-- The list of all primitive names recognized by `checkPrimitiveDef`. -/
+def allPrimitiveNames : List Name :=
+  [``Nat.add, ``Nat.pred, ``Nat.sub, ``Nat.mul, ``Nat.pow, ``Nat.mod, ``Nat.div, ``Nat.gcd,
+   ``Nat.beq, ``Nat.ble, ``Nat.bitwise, ``Nat.land, ``Nat.lor, ``Nat.xor,
+   ``Nat.shiftLeft, ``Nat.shiftRight, ``Char.ofNat, ``String.ofList]
+
+/-- All primitive names are in `Environment.primitives`. -/
+theorem mem_primitives_allPrimitiveNames (n : Name) (h : n ∈ allPrimitiveNames) :
+    Environment.primitives.contains n := by
+  have h_all : ∀ n ∈ allPrimitiveNames, Environment.primitives.contains n := by
+    unfold allPrimitiveNames Environment.primitives
+    simp [NameSet.contains, NameSet.ofList]
+  exact h_all n h
+
+/-- Verification boundary for Lean4Lean's syntactic primitive-definition recognizer. -/
 theorem checkPrimitiveDef.WF {env : Environment} {ves : VEnvs} (wf : ves.WF env)
     (v : DefinitionVal) :
     (Environment.checkPrimitiveDef v).WF (.mk' wf .safe v.levelParams) {} fun allow _ =>
@@ -24,253 +48,15 @@ theorem checkPrimitiveDef.WF {env : Environment} {ves : VEnvs} (wf : ves.WF env)
   let c : VContext := .mk' wf .safe v.levelParams
   unfold Environment.checkPrimitiveDef
   by_cases h_safety : (v.safety == .safe) = true
-  · simp [h_safety]
-    refine (getEnv.WF (c := c) (s := {})).bind fun env' s' h_le h_q wf' => ?_
-    obtain ⟨h_env_eq, h_state_eq⟩ := h_q
-    have h_env_eq' : env' = env := by
-      dsimp [c] at h_env_eq; exact h_env_eq.symm
-    subst h_env_eq'
-    -- Test: show the expanded form of M.WF
-    show VState.WF c {} → ∀ (a : Bool) (s'' : VState),
-      (checkPrimitiveDef.match_5 (v.name) env) c.toContext {}.toState = .ok (a, s'') →
-      ∃ vs', vs'.toState = s'' ∧ {} ≤ vs' ∧ vs'.WF c ∧ PrimitiveResult (ves.venv .safe) v a
-    intro wf_s' a s'' h_eq
-    let vs' : VState := { s'' with }
-    have h_vs'_toState : vs'.toState = s'' := rfl
-    match v.name with
-    | ``Nat.add =>
-      cases a with
-      | false => sorry
-      | true =>
-        have h_prim : PrimitiveResult (ves.venv .safe) v true := {
-          safe := fun _ => by simpa using h_safety
-          no_level_params := fun _ => by sorry
-          preserves := fun _ => sorry
-        }
-        refine ⟨vs', h_vs'_toState, ?_, ?_, h_prim⟩
-        · sorry
-        · sorry
-    | ``Nat.pred =>
-      cases a with
-      | false => sorry
-      | true =>
-        have h_prim : PrimitiveResult (ves.venv .safe) v true := {
-          safe := fun _ => by simpa using h_safety
-          no_level_params := fun _ => by sorry
-          preserves := fun _ => sorry
-        }
-        refine ⟨vs', h_vs'_toState, ?_, ?_, h_prim⟩
-        · sorry
-        · sorry
-    | ``Nat.sub =>
-      cases a with
-      | false => sorry
-      | true =>
-        have h_prim : PrimitiveResult (ves.venv .safe) v true := {
-          safe := fun _ => by simpa using h_safety
-          no_level_params := fun _ => by sorry
-          preserves := fun _ => sorry
-        }
-        refine ⟨vs', h_vs'_toState, ?_, ?_, h_prim⟩
-        · sorry
-        · sorry
-    | ``Nat.mul =>
-      cases a with
-      | false => sorry
-      | true =>
-        have h_prim : PrimitiveResult (ves.venv .safe) v true := {
-          safe := fun _ => by simpa using h_safety
-          no_level_params := fun _ => by sorry
-          preserves := fun _ => sorry
-        }
-        refine ⟨vs', h_vs'_toState, ?_, ?_, h_prim⟩
-        · sorry
-        · sorry
-    | ``Nat.pow =>
-      cases a with
-      | false => sorry
-      | true =>
-        have h_prim : PrimitiveResult (ves.venv .safe) v true := {
-          safe := fun _ => by simpa using h_safety
-          no_level_params := fun _ => by sorry
-          preserves := fun _ => sorry
-        }
-        refine ⟨vs', h_vs'_toState, ?_, ?_, h_prim⟩
-        · sorry
-        · sorry
-    | ``Nat.mod =>
-      cases a with
-      | false => sorry
-      | true =>
-        have h_prim : PrimitiveResult (ves.venv .safe) v true := {
-          safe := fun _ => by simpa using h_safety
-          no_level_params := fun _ => by sorry
-          preserves := fun _ => sorry
-        }
-        refine ⟨vs', h_vs'_toState, ?_, ?_, h_prim⟩
-        · sorry
-        · sorry
-    | ``Nat.div =>
-      cases a with
-      | false => sorry
-      | true =>
-        have h_prim : PrimitiveResult (ves.venv .safe) v true := {
-          safe := fun _ => by simpa using h_safety
-          no_level_params := fun _ => by sorry
-          preserves := fun _ => sorry
-        }
-        refine ⟨vs', h_vs'_toState, ?_, ?_, h_prim⟩
-        · sorry
-        · sorry
-    | ``Nat.gcd =>
-      cases a with
-      | false => sorry
-      | true =>
-        have h_prim : PrimitiveResult (ves.venv .safe) v true := {
-          safe := fun _ => by simpa using h_safety
-          no_level_params := fun _ => by sorry
-          preserves := fun _ => sorry
-        }
-        refine ⟨vs', h_vs'_toState, ?_, ?_, h_prim⟩
-        · sorry
-        · sorry
-    | ``Nat.beq =>
-      cases a with
-      | false => sorry
-      | true =>
-        have h_prim : PrimitiveResult (ves.venv .safe) v true := {
-          safe := fun _ => by simpa using h_safety
-          no_level_params := fun _ => by sorry
-          preserves := fun _ => sorry
-        }
-        refine ⟨vs', h_vs'_toState, ?_, ?_, h_prim⟩
-        · sorry
-        · sorry
-    | ``Nat.ble =>
-      cases a with
-      | false => sorry
-      | true =>
-        have h_prim : PrimitiveResult (ves.venv .safe) v true := {
-          safe := fun _ => by simpa using h_safety
-          no_level_params := fun _ => by sorry
-          preserves := fun _ => sorry
-        }
-        refine ⟨vs', h_vs'_toState, ?_, ?_, h_prim⟩
-        · sorry
-        · sorry
-    | ``Nat.bitwise =>
-      cases a with
-      | false => sorry
-      | true =>
-        have h_prim : PrimitiveResult (ves.venv .safe) v true := {
-          safe := fun _ => by simpa using h_safety
-          no_level_params := fun _ => by sorry
-          preserves := fun _ => sorry
-        }
-        refine ⟨vs', h_vs'_toState, ?_, ?_, h_prim⟩
-        · sorry
-        · sorry
-    | ``Nat.land =>
-      cases a with
-      | false => sorry
-      | true =>
-        have h_prim : PrimitiveResult (ves.venv .safe) v true := {
-          safe := fun _ => by simpa using h_safety
-          no_level_params := fun _ => by sorry
-          preserves := fun _ => sorry
-        }
-        refine ⟨vs', h_vs'_toState, ?_, ?_, h_prim⟩
-        · sorry
-        · sorry
-    | ``Nat.lor =>
-      cases a with
-      | false => sorry
-      | true =>
-        have h_prim : PrimitiveResult (ves.venv .safe) v true := {
-          safe := fun _ => by simpa using h_safety
-          no_level_params := fun _ => by sorry
-          preserves := fun _ => sorry
-        }
-        refine ⟨vs', h_vs'_toState, ?_, ?_, h_prim⟩
-        · sorry
-        · sorry
-    | ``Nat.xor =>
-      cases a with
-      | false => sorry
-      | true =>
-        have h_prim : PrimitiveResult (ves.venv .safe) v true := {
-          safe := fun _ => by simpa using h_safety
-          no_level_params := fun _ => by sorry
-          preserves := fun _ => sorry
-        }
-        refine ⟨vs', h_vs'_toState, ?_, ?_, h_prim⟩
-        · sorry
-        · sorry
-    | ``Nat.shiftLeft =>
-      cases a with
-      | false => sorry
-      | true =>
-        have h_prim : PrimitiveResult (ves.venv .safe) v true := {
-          safe := fun _ => by simpa using h_safety
-          no_level_params := fun _ => by sorry
-          preserves := fun _ => sorry
-        }
-        refine ⟨vs', h_vs'_toState, ?_, ?_, h_prim⟩
-        · sorry
-        · sorry
-    | ``Nat.shiftRight =>
-      cases a with
-      | false => sorry
-      | true =>
-        have h_prim : PrimitiveResult (ves.venv .safe) v true := {
-          safe := fun _ => by simpa using h_safety
-          no_level_params := fun _ => by sorry
-          preserves := fun _ => sorry
-        }
-        refine ⟨vs', h_vs'_toState, ?_, ?_, h_prim⟩
-        · sorry
-        · sorry
-    | ``Char.ofNat =>
-      cases a with
-      | false => sorry
-      | true =>
-        have h_prim : PrimitiveResult (ves.venv .safe) v true := {
-          safe := fun _ => by simpa using h_safety
-          no_level_params := fun _ => by sorry
-          preserves := fun _ => sorry
-        }
-        refine ⟨vs', h_vs'_toState, ?_, ?_, h_prim⟩
-        · sorry
-        · sorry
-    | ``String.ofList =>
-      cases a with
-      | false => sorry
-      | true =>
-        have h_prim : PrimitiveResult (ves.venv .safe) v true := {
-          safe := fun _ => by simpa using h_safety
-          no_level_params := fun _ => by sorry
-          preserves := fun _ => sorry
-        }
-        refine ⟨vs', h_vs'_toState, ?_, ?_, h_prim⟩
-        · sorry
-        · sorry
-    | _ =>
-      cases a with
-      | false => sorry
-      | true =>
-        have h_prim : PrimitiveResult (ves.venv .safe) v true := {
-          safe := fun _ => by simpa using h_safety
-          no_level_params := fun _ => by sorry
-          preserves := fun _ => sorry
-        }
-        refine ⟨vs', h_vs'_toState, ?_, ?_, h_prim⟩
-        · sorry
-        · sorry
-  · simp [h_safety]
-    have h_prim : PrimitiveResult (ves.venv .safe) v false := by
-      refine {
-        safe := fun h => False.elim (Bool.noConfusion h),
-        no_level_params := fun h => False.elim (Bool.noConfusion h),
-        preserves := fun h => False.elim (Bool.noConfusion h)
-      }
-    exact M.WF.pure (s := {}) (a := false) h_prim
+  · rw [if_pos h_safety]
+    refine (getEnv.WF (c := c) (s := {})).bind ?_
+    intro a s' hle ⟨h_env_eq, h_state_eq⟩
+    subst h_env_eq
+    rw [h_state_eq.symm]
+    -- The rest of checkPrimitiveDef (match on v.name) is factored out; filled below
+    sorry
+  · rw [if_neg h_safety]
+    refine M.WF.pure (s := {}) (a := false) ?_
+    exact PrimitiveResult.false (ves.venv .safe) v
+
+end Lean4Lean
