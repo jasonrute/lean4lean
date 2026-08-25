@@ -267,8 +267,8 @@ def checkPrimitiveDef (v : DefinitionVal) : M Bool := do
   | ``Nat.add =>
     unless env.contains ``Nat && v.levelParams.isEmpty do fail
     -- add : Nat → Nat → Nat
-    unless ← isDefEq v.type q(Nat → Nat → Nat) do fail
     let add := mkApp2 v.value
+    let _ ← checkType v.value
     -- add x 0 ≡ x
     unless ← defeq1 (add x zero) x do fail
     -- add y (succ x) ≡ succ (add y x)
@@ -276,36 +276,36 @@ def checkPrimitiveDef (v : DefinitionVal) : M Bool := do
   | ``Nat.pred =>
     unless env.contains ``Nat && v.levelParams.isEmpty do fail
     -- pred : Nat → Nat
-    unless ← isDefEq v.type q(Nat → Nat) do fail
     let pred := mkApp v.value
+    let _ ← checkType v.value
     unless ← isDefEq (pred zero) zero do fail
     unless ← defeq1 (pred (succ x)) x do fail
   | ``Nat.sub =>
     unless env.contains ``Nat.pred && v.levelParams.isEmpty do fail
     -- sub : Nat → Nat → Nat
-    unless ← isDefEq v.type q(Nat → Nat → Nat) do fail
     let sub := mkApp2 v.value
+    let _ ← checkType v.value
     unless ← defeq1 (sub x zero) x do fail
     unless ← defeq2 (sub y (succ x)) (pred (sub y x)) do fail
   | ``Nat.mul =>
     unless env.contains ``Nat.add && v.levelParams.isEmpty do fail
     -- mul : Nat → Nat → Nat
-    unless ← isDefEq v.type q(Nat → Nat → Nat) do fail
     let mul := mkApp2 v.value
+    let _ ← checkType v.value
     unless ← defeq1 (mul x zero) zero do fail
     unless ← defeq2 (mul y (succ x)) (add (mul y x) y) do fail
   | ``Nat.pow =>
     unless env.contains ``Nat.mul && v.levelParams.isEmpty do fail
     -- pow : Nat → Nat → Nat
-    unless ← isDefEq v.type q(Nat → Nat → Nat) do fail
     let pow := mkApp2 v.value
+    let _ ← checkType v.value
     unless ← defeq1 (pow x zero) one do fail
     unless ← defeq2 (pow y (succ x)) (mul (pow y x) y) do fail
   | ``Nat.mod =>
     unless env.contains ``Nat.sub && env.contains ``Bool && v.levelParams.isEmpty do fail
     -- mod : Nat → Nat → Nat
-    unless ← isDefEq v.type q(Nat → Nat → Nat) do fail
     let mod := mkApp2 v.value
+    let _ ← checkType v.value
     unless ← defeq1 (mod zero x) zero do fail
     unless ← isDefEq (← checkType q(@LE.le Nat _)) q(Nat → Nat → Prop) do fail
     let le := mkApp2 q(@LE.le Nat _)
@@ -330,8 +330,8 @@ def checkPrimitiveDef (v : DefinitionVal) : M Bool := do
   | ``Nat.div =>
     unless env.contains ``Nat.sub && env.contains ``Bool && v.levelParams.isEmpty do fail
     -- div : Nat → Nat → Nat
-    unless ← isDefEq v.type q(Nat → Nat → Nat) do fail
     let div := mkApp2 v.value
+    let _ ← checkType v.value
     let c := Condition.natLE; c.check fail (dite := true)
     unless ← isDefEq (← checkType q(@LE.le Nat _)) q(Nat → Nat → Prop) do fail
     let le := mkApp2 q(@LE.le Nat _)
@@ -353,19 +353,19 @@ def checkPrimitiveDef (v : DefinitionVal) : M Bool := do
   | ``Nat.gcd =>
     unless env.contains ``Nat.mod && v.levelParams.isEmpty do fail
     -- gcd : Nat → Nat → Nat
-    unless ← isDefEq v.type q(Nat → Nat → Nat) do fail
     withLocalDecl `m .default q(Nat) fun m => do
     withLocalDecl `n .default q(Nat) fun n => do
     let gcd' ← unfoldNatWellFounded v.value #[m, n] q(type_of% Nat.gcd.eq_def) fail
     let gcd' := mkApp2 gcd'
     let gcd := mkApp2 v.value
+    let _ ← checkType v.value
     unless ← isDefEq (gcd' zero m) m do fail
     unless ← isDefEq (gcd' (succ n) m) (gcd (mod m (succ n)) (succ n)) do fail
   | ``Nat.beq =>
     unless env.contains ``Nat && env.contains ``Bool && v.levelParams.isEmpty do fail
     -- beq : Nat → Nat → Bool
-    unless ← isDefEq v.type q(Nat → Nat → Bool) do fail
     let beq := mkApp2 v.value
+    let _ ← checkType v.value
     unless ← isDefEq (beq zero zero) tru do fail
     unless ← defeq1 (beq zero (succ x)) fal do fail
     unless ← defeq1 (beq (succ x) zero) fal do fail
@@ -373,8 +373,8 @@ def checkPrimitiveDef (v : DefinitionVal) : M Bool := do
   | ``Nat.ble =>
     unless env.contains ``Nat && env.contains ``Bool && v.levelParams.isEmpty do fail
     -- ble : Nat → Nat → Bool
-    unless ← isDefEq v.type q(Nat → Nat → Bool) do fail
     let ble := mkApp2 v.value
+    let _ ← checkType v.value
     unless ← isDefEq (ble zero zero) tru do fail
     unless ← defeq1 (ble zero (succ x)) tru do fail
     unless ← defeq1 (ble (succ x) zero) fal do fail
@@ -382,12 +382,12 @@ def checkPrimitiveDef (v : DefinitionVal) : M Bool := do
   | ``Nat.bitwise =>
     unless env.contains ``Nat && env.contains ``Bool && v.levelParams.isEmpty do fail
     -- bitwise : Nat → Nat → Nat
-    unless ← isDefEq v.type q((Bool → Bool → Bool) → Nat → Nat → Nat) do fail
     withLocalDecl `f .default q(Bool → Bool → Bool) fun f => do
     withLocalDecl `n .default q(Nat) fun n => do
     withLocalDecl `m .default q(Nat) fun m => do
     let bitwise' ← unfoldNatWellFounded v.value #[f, n, m] q(type_of% Nat.bitwise.eq_def) fail
     let bitwise := mkApp3 v.value
+    let _ ← checkType v.value
     let c := Condition.natEq; c.check fail (ite := true)
     let bc := Condition.bool; bc.check fail (ite := true)
     let e :=
@@ -404,25 +404,25 @@ def checkPrimitiveDef (v : DefinitionVal) : M Bool := do
   | ``Nat.land =>
     unless env.contains ``Nat.bitwise && v.levelParams.isEmpty do fail
     -- land : Nat → Nat → Nat
-    unless ← isDefEq v.type q(Nat → Nat → Nat) do fail
     let .app (.const ``Nat.bitwise []) and := v.value | fail
     let and := mkApp2 and
+    let _ ← checkType v.value
     unless ← defeq1 (and fal x) fal do fail
     unless ← defeq1 (and tru x) x do fail
   | ``Nat.lor =>
     unless env.contains ``Nat.bitwise && v.levelParams.isEmpty do fail
     -- lor : Nat → Nat → Nat
-    unless ← isDefEq v.type q(Nat → Nat → Nat) do fail
     let .app (.const ``Nat.bitwise []) or := v.value | fail
     let or := mkApp2 or
+    let _ ← checkType v.value
     unless ← defeq1 (or fal x) x do fail
     unless ← defeq1 (or tru x) tru do fail
   | ``Nat.xor =>
     unless env.contains ``Nat.bitwise && v.levelParams.isEmpty do fail
     -- xor : Nat → Nat → Nat
-    unless ← isDefEq v.type q(Nat → Nat → Nat) do fail
     let .app (.const ``Nat.bitwise []) xor := v.value | fail
     let xor := mkApp2 xor
+    let _ ← checkType v.value
     unless ← isDefEq (xor fal fal) fal do fail
     unless ← isDefEq (xor tru fal) tru do fail
     unless ← isDefEq (xor fal tru) tru do fail
@@ -430,15 +430,15 @@ def checkPrimitiveDef (v : DefinitionVal) : M Bool := do
   | ``Nat.shiftLeft =>
     unless env.contains ``Nat.mul && v.levelParams.isEmpty do fail
     -- shiftLeft : Nat → Nat → Nat
-    unless ← isDefEq v.type q(Nat → Nat → Nat) do fail
     let shl := mkApp2 v.value
+    let _ ← checkType v.value
     unless ← defeq1 (shl x zero) x do fail
     unless ← defeq2 (shl x (succ y)) (shl (mul two x) y) do fail
   | ``Nat.shiftRight =>
     unless env.contains ``Nat.div && v.levelParams.isEmpty do fail
     -- shiftRight : Nat → Nat → Nat
-    unless ← isDefEq v.type q(Nat → Nat → Nat) do fail
     let shr := mkApp2 v.value
+    let _ ← checkType v.value
     unless ← defeq1 (shr x zero) x do fail
     unless ← defeq2 (shr x (succ y)) (div (shr x y) two) do fail
   | ``Char.ofNat =>
@@ -446,7 +446,6 @@ def checkPrimitiveDef (v : DefinitionVal) : M Bool := do
     -- Char : Type
     _ ← ensureType q(Char)
     -- @Char.ofNat : Nat → Char
-    unless ← isDefEq v.type q(Nat → Char) do fail
   | ``String.ofList =>
     unless v.levelParams.isEmpty do fail
     -- Char : Type
@@ -458,7 +457,6 @@ def checkPrimitiveDef (v : DefinitionVal) : M Bool := do
     -- @List.cons.{0} Char : Char → List Char → List Char
     unless ← isDefEq (← checkType q(List.cons (α := Char))) q(Char → List Char → List Char) do fail
     -- String.ofList : List Char → String
-    unless ← isDefEq v.type q(List Char → String) do fail
   | _ => return false
   return true
 

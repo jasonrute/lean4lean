@@ -24,14 +24,6 @@ theorem addInduct_WF (henv : Ordered env) (hdecl : decl.WF env)
   rcases hdecl with ⟨hwt, hwc⟩
   have h_all_wf : ∀ c ∈ decl.allConsts, c.WF env := by
     intro c hc
-    dsimp [VInductDecl.allConsts] at hc
-    rcases List.mem_flatten.mp hc with ⟨l, hl, hc'⟩
-    rcases List.mem_map.mp hl with ⟨t, ht, rfl⟩
-    -- hc' : c ∈ (t.toVConstVal :: t.ctors)
-    cases hc' with
-    | head =>
-      exact hwt t ht
-    | tail _ h =>
-      exact hwc t ht c h
+    exact hwc c hc
   unfold addInduct at henv'
   exact addConsts_ordered' env env' henv h_all_wf henv'
