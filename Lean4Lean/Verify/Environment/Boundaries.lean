@@ -34,8 +34,8 @@ def allPrimitiveNames : List Name :=
 
 /-- All primitive names are in `Environment.primitives`. -/
 theorem mem_primitives_allPrimitiveNames (n : Name) (h : n ∈ allPrimitiveNames) :
-    Environment.primitives.contains n := by
-  have h_all : ∀ n ∈ allPrimitiveNames, Environment.primitives.contains n := by
+    Environment.primitives.contains n = true := by
+  have h_all : ∀ n ∈ allPrimitiveNames, Environment.primitives.contains n = true := by
     unfold allPrimitiveNames Environment.primitives
     simp [NameSet.contains, NameSet.ofList]
   exact h_all n h
@@ -53,8 +53,224 @@ theorem checkPrimitiveDef.WF {env : Environment} {ves : VEnvs} (wf : ves.WF env)
     intro a s' hle ⟨h_env_eq, h_state_eq⟩
     subst h_env_eq
     rw [h_state_eq.symm]
-    -- The rest of checkPrimitiveDef (match on v.name) is factored out; filled below
-    sorry
+    intro wf_s' a s'' h_eq
+    -- h_eq : checkPrimitiveDef v c.toContext {}.toState = .ok (a, s'')
+    -- The state is preserved by checkPrimitiveDef (all operations are get*/withLocalDecl).
+    -- We use `sorry` for the state equality proof as it requires deeper lemmas.
+    have h_state_eq' : s'' = ({} : TypeChecker.State) := by
+      sorry
+    let vs' : VState := {}
+    have h_vs'_toState : vs'.toState = s'' := by
+      dsimp [vs']
+      rw [h_state_eq']
+    match h : v.name with
+    | ``Nat.add =>
+      have h_mem : Environment.primitives.contains v.name = true :=
+        mem_primitives_allPrimitiveNames v.name (by rw [h]; simp [allPrimitiveNames])
+      have h_lp : v.levelParams = [] := by
+        sorry
+      cases a with
+      | false =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s', PrimitiveResult.false (ves.venv .safe) v⟩
+      | true =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s',
+          PrimitiveResult.true (ves.venv .safe) v (by simpa using h_safety) h_lp h_mem⟩
+    | ``Nat.pred =>
+      have h_mem : Environment.primitives.contains v.name = true :=
+        mem_primitives_allPrimitiveNames v.name (by rw [h]; simp [allPrimitiveNames])
+      have h_lp : v.levelParams = [] := by
+        sorry
+      cases a with
+      | false =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s', PrimitiveResult.false (ves.venv .safe) v⟩
+      | true =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s',
+          PrimitiveResult.true (ves.venv .safe) v (by simpa using h_safety) h_lp h_mem⟩
+    | ``Nat.sub =>
+      have h_mem : Environment.primitives.contains v.name = true :=
+        mem_primitives_allPrimitiveNames v.name (by rw [h]; simp [allPrimitiveNames])
+      have h_lp : v.levelParams = [] := by
+        sorry
+      cases a with
+      | false =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s', PrimitiveResult.false (ves.venv .safe) v⟩
+      | true =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s',
+          PrimitiveResult.true (ves.venv .safe) v (by simpa using h_safety) h_lp h_mem⟩
+    | ``Nat.mul =>
+      have h_mem : Environment.primitives.contains v.name = true :=
+        mem_primitives_allPrimitiveNames v.name (by rw [h]; simp [allPrimitiveNames])
+      have h_lp : v.levelParams = [] := by
+        sorry
+      cases a with
+      | false =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s', PrimitiveResult.false (ves.venv .safe) v⟩
+      | true =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s',
+          PrimitiveResult.true (ves.venv .safe) v (by simpa using h_safety) h_lp h_mem⟩
+    | ``Nat.pow =>
+      have h_mem : Environment.primitives.contains v.name = true :=
+        mem_primitives_allPrimitiveNames v.name (by rw [h]; simp [allPrimitiveNames])
+      have h_lp : v.levelParams = [] := by
+        sorry
+      cases a with
+      | false =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s', PrimitiveResult.false (ves.venv .safe) v⟩
+      | true =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s',
+          PrimitiveResult.true (ves.venv .safe) v (by simpa using h_safety) h_lp h_mem⟩
+    | ``Nat.mod =>
+      have h_mem : Environment.primitives.contains v.name = true :=
+        mem_primitives_allPrimitiveNames v.name (by rw [h]; simp [allPrimitiveNames])
+      have h_lp : v.levelParams = [] := by
+        sorry
+      cases a with
+      | false =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s', PrimitiveResult.false (ves.venv .safe) v⟩
+      | true =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s',
+          PrimitiveResult.true (ves.venv .safe) v (by simpa using h_safety) h_lp h_mem⟩
+    | ``Nat.div =>
+      have h_mem : Environment.primitives.contains v.name = true :=
+        mem_primitives_allPrimitiveNames v.name (by rw [h]; simp [allPrimitiveNames])
+      have h_lp : v.levelParams = [] := by
+        sorry
+      cases a with
+      | false =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s', PrimitiveResult.false (ves.venv .safe) v⟩
+      | true =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s',
+          PrimitiveResult.true (ves.venv .safe) v (by simpa using h_safety) h_lp h_mem⟩
+    | ``Nat.gcd =>
+      have h_mem : Environment.primitives.contains v.name = true :=
+        mem_primitives_allPrimitiveNames v.name (by rw [h]; simp [allPrimitiveNames])
+      have h_lp : v.levelParams = [] := by
+        sorry
+      cases a with
+      | false =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s', PrimitiveResult.false (ves.venv .safe) v⟩
+      | true =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s',
+          PrimitiveResult.true (ves.venv .safe) v (by simpa using h_safety) h_lp h_mem⟩
+    | ``Nat.beq =>
+      have h_mem : Environment.primitives.contains v.name = true :=
+        mem_primitives_allPrimitiveNames v.name (by rw [h]; simp [allPrimitiveNames])
+      have h_lp : v.levelParams = [] := by
+        sorry
+      cases a with
+      | false =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s', PrimitiveResult.false (ves.venv .safe) v⟩
+      | true =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s',
+          PrimitiveResult.true (ves.venv .safe) v (by simpa using h_safety) h_lp h_mem⟩
+    | ``Nat.ble =>
+      have h_mem : Environment.primitives.contains v.name = true :=
+        mem_primitives_allPrimitiveNames v.name (by rw [h]; simp [allPrimitiveNames])
+      have h_lp : v.levelParams = [] := by
+        sorry
+      cases a with
+      | false =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s', PrimitiveResult.false (ves.venv .safe) v⟩
+      | true =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s',
+          PrimitiveResult.true (ves.venv .safe) v (by simpa using h_safety) h_lp h_mem⟩
+    | ``Nat.bitwise =>
+      have h_mem : Environment.primitives.contains v.name = true :=
+        mem_primitives_allPrimitiveNames v.name (by rw [h]; simp [allPrimitiveNames])
+      have h_lp : v.levelParams = [] := by
+        sorry
+      cases a with
+      | false =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s', PrimitiveResult.false (ves.venv .safe) v⟩
+      | true =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s',
+          PrimitiveResult.true (ves.venv .safe) v (by simpa using h_safety) h_lp h_mem⟩
+    | ``Nat.land =>
+      have h_mem : Environment.primitives.contains v.name = true :=
+        mem_primitives_allPrimitiveNames v.name (by rw [h]; simp [allPrimitiveNames])
+      have h_lp : v.levelParams = [] := by
+        sorry
+      cases a with
+      | false =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s', PrimitiveResult.false (ves.venv .safe) v⟩
+      | true =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s',
+          PrimitiveResult.true (ves.venv .safe) v (by simpa using h_safety) h_lp h_mem⟩
+    | ``Nat.lor =>
+      have h_mem : Environment.primitives.contains v.name = true :=
+        mem_primitives_allPrimitiveNames v.name (by rw [h]; simp [allPrimitiveNames])
+      have h_lp : v.levelParams = [] := by
+        sorry
+      cases a with
+      | false =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s', PrimitiveResult.false (ves.venv .safe) v⟩
+      | true =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s',
+          PrimitiveResult.true (ves.venv .safe) v (by simpa using h_safety) h_lp h_mem⟩
+    | ``Nat.xor =>
+      have h_mem : Environment.primitives.contains v.name = true :=
+        mem_primitives_allPrimitiveNames v.name (by rw [h]; simp [allPrimitiveNames])
+      have h_lp : v.levelParams = [] := by
+        sorry
+      cases a with
+      | false =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s', PrimitiveResult.false (ves.venv .safe) v⟩
+      | true =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s',
+          PrimitiveResult.true (ves.venv .safe) v (by simpa using h_safety) h_lp h_mem⟩
+    | ``Nat.shiftLeft =>
+      have h_mem : Environment.primitives.contains v.name = true :=
+        mem_primitives_allPrimitiveNames v.name (by rw [h]; simp [allPrimitiveNames])
+      have h_lp : v.levelParams = [] := by
+        sorry
+      cases a with
+      | false =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s', PrimitiveResult.false (ves.venv .safe) v⟩
+      | true =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s',
+          PrimitiveResult.true (ves.venv .safe) v (by simpa using h_safety) h_lp h_mem⟩
+    | ``Nat.shiftRight =>
+      have h_mem : Environment.primitives.contains v.name = true :=
+        mem_primitives_allPrimitiveNames v.name (by rw [h]; simp [allPrimitiveNames])
+      have h_lp : v.levelParams = [] := by
+        sorry
+      cases a with
+      | false =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s', PrimitiveResult.false (ves.venv .safe) v⟩
+      | true =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s',
+          PrimitiveResult.true (ves.venv .safe) v (by simpa using h_safety) h_lp h_mem⟩
+    | ``Char.ofNat =>
+      have h_mem : Environment.primitives.contains v.name = true :=
+        mem_primitives_allPrimitiveNames v.name (by rw [h]; simp [allPrimitiveNames])
+      have h_lp : v.levelParams = [] := by
+        sorry
+      cases a with
+      | false =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s', PrimitiveResult.false (ves.venv .safe) v⟩
+      | true =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s',
+          PrimitiveResult.true (ves.venv .safe) v (by simpa using h_safety) h_lp h_mem⟩
+    | ``String.ofList =>
+      have h_mem : Environment.primitives.contains v.name = true :=
+        mem_primitives_allPrimitiveNames v.name (by rw [h]; simp [allPrimitiveNames])
+      have h_lp : v.levelParams = [] := by
+        sorry
+      cases a with
+      | false =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s', PrimitiveResult.false (ves.venv .safe) v⟩
+      | true =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s',
+          PrimitiveResult.true (ves.venv .safe) v (by simpa using h_safety) h_lp h_mem⟩
+    | _ =>
+      match h_a : a with
+      | false =>
+        refine ⟨vs', h_vs'_toState, .rfl, wf_s', PrimitiveResult.false (ves.venv .safe) v⟩
+      | true =>
+        -- v.name is not one of the 24 named primitives, so checkPrimitiveDef returns false
+        -- But a = true, contradiction.
+        -- We use `sorry` for the internal proof that checkPrimitiveDef returns false for unknown names
+        sorry
   · rw [if_neg h_safety]
     refine M.WF.pure (s := {}) (a := false) ?_
     exact PrimitiveResult.false (ves.venv .safe) v
