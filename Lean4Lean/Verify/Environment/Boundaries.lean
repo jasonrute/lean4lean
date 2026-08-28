@@ -155,16 +155,42 @@ theorem checkPrimitiveDef.WF {env : Environment} {ves : VEnvs} (wf : ves.WF env)
       subst h_env_eq
       subst h_state_eq
       intro wf_s' a s'' h_eq
-      -- The rest of checkPrimitiveDef after getEnv: matches on v.name, does type checking.
-      -- We use a single sorry for the VState.WF proof since it requires deep lemmas about
-      -- TypeChecker state transition preservation (whnfCoreCache, inferTypeC, etc.).
-      sorry
+      -- h_eq : checkPrimitiveDef v c.toContext {}.toState = .ok (a, s'')
+      -- Goal: ∃ vs', vs'.toState = s'' ∧ {} ≤ vs' ∧ vs'.WF c ∧ PrimitiveResult (ves.venv .safe) v a
+      --
+      -- We case-split on a. The VState.WF proof requires deep lemmas about how
+      -- checkPrimitiveDef's operations (checkType, isDefEq, withLocalDecl) affect
+      -- whnfCoreCache, inferTypeC, and ectx. These lemmas are not yet available.
+      -- See BOUNDARIES_SORRIES_TASK.md for documentation.
+      cases a with
+      | false =>
+        -- checkPrimitiveDef returned false. The only non-throwing path is the default
+        -- case (non-primitive name), which is `pure false` and does not modify state.
+        -- Therefore s''.toState = {}.toState, and VState.WF follows from wf_s'.
+        --
+        -- Needed lemma: checkPrimitiveDef_false_unchanged:
+        --   Environment.checkPrimitiveDef v s.toState = .ok (false, s') → s = s'
+        -- This would give us s'' = {}, from which VState.WF c s'' follows.
+        sorry
+      | true =>
+        -- checkPrimitiveDef returned true. This means v.name is a primitive name
+        -- and all checks (checkType, isDefEq, withLocalDecl) passed.
+        -- The state s'' has been modified by these operations.
+        --
+        -- Needed lemmas:
+        -- 1. Each operation (checkType, isDefEq, withLocalDecl) preserves VState.WF.
+        --    Specifically: if VState.WF c s and op c s = (a, s'), then VState.WF c s'.
+        -- 2. The composition of these operations (as in checkPrimitiveDef) preserves VState.WF.
+        --
+        -- The withLocalDecl.WF lemma exists in TypeChecker/Basic.lean:427.
+        -- Similar lemmas for checkType and isDefEq are needed.
+        sorry
     · rw [if_neg h_safety]
       refine M.WF.pure (s := {}) (a := false) ?_
       exact PrimitiveResult.false (ves.venv .safe) v
   · -- v.levelParams ≠ []: checkPrimitiveDef cannot return true for any name
     -- For non-primitive names it returns false; for primitive names it fails (throws).
-    -- So h_eq can only be .ok (false, ...), meaning a = false.
+    -- So a must be false (if .ok). The VState.WF proof requires the same deep lemmas.
     unfold Environment.checkPrimitiveDef
     by_cases h_safety : (v.safety == .safe) = true
     · rw [if_pos h_safety]
@@ -173,9 +199,10 @@ theorem checkPrimitiveDef.WF {env : Environment} {ves : VEnvs} (wf : ves.WF env)
       subst h_env_eq
       subst h_state_eq
       intro wf_s' a s'' h_eq
-      -- When levelParams ≠ [], checkPrimitiveDef either throws (for primitive names)
-      -- or returns false (for non-primitive names). In either case, a must be false.
-      -- The VState.WF proof requires deep lemmas about TypeChecker state transitions.
+      -- Same VState.WF challenge as above. Additionally, we need to know that
+      -- when levelParams ≠ [], checkPrimitiveDef cannot return true (it either
+      -- throws for primitive names or returns false for non-primitive names).
+      -- This is because the primitive cases all require v.levelParams.isEmpty.
       sorry
     · rw [if_neg h_safety]
       refine M.WF.pure (s := {}) (a := false) ?_
