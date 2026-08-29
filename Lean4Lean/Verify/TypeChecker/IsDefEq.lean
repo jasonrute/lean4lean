@@ -5,6 +5,20 @@ open Lean4Lean
 
 namespace Lean4Lean.TypeChecker.Inner
 open Lean hiding Environment Exception
+open scoped _root_.List
+
+-- Helper lemma: extract the i-th argument's TrExprS from an AppStack.
+lemma AppStack.getArgTrExprS (app : AppStack c.venv c.lparams c.vlctx f f' as) (i : Nat) (h : i < as.length) :
+    ∃ a', c.TrExprS (as.get ⟨i, h⟩) a' := by
+  induction' app with f f' a a' as' ih generalizing i
+  | head =>
+    exfalso; exact Nat.not_lt_zero _ h
+  | app _h1 _h2 _h3 h4 h5 =>
+    match i with
+    | 0 => exact ⟨a', h4⟩
+    | i+1 =>
+      have hi : i < as'.length := by simpa using h
+      exact ih h5 i hi
 
 theorem isDefEqLambda.WF {c : VContext} {s : VState}
     {m} [mwf : c.MLCWF m]
@@ -226,37 +240,53 @@ theorem tryEtaStructCore.WF {c : VContext} {s : VState}
     (he₁ : c.TrExprS e₁ e₁') (he₂ : c.TrExprS e₂ e₂') :
     RecM.WF c s (tryEtaStructCore e₁ e₂) fun b _ => b → c.IsDefEqU e₁' e₂' := by
   unfold tryEtaStructCore
-  -- Pattern match on s.getAppFn being a const
   split <;> [skip; exact .pure nofun]
-  -- Get env
   refine RecM.WF.getEnv fun env => ?_
-  -- Pattern match on env.get f being a ctorInfo
   split <;> [skip; exact .pure nofun]
-  -- Check s.getAppNumArgs == fInfo.numParams + fInfo.numFields
   split <;> [skip; exact .pure nofun]
-  -- Check env.isNonRecStructure fInfo.induct
   split <;> [skip; exact .pure nofun]
-  -- Handle isDefEq (← inferType t) (← inferType s)
   refine (inferType.WF he₁).bind fun _ _ _ ⟨ty₁, a1, a2, a3, a4⟩ => ?_
   refine (inferType.WF he₂).bind fun _ _ _ ⟨ty₂, b1, b2, b3, b4⟩ => ?_
-  -- Now handle the iteration over fields
-  -- The loop: for i in [fInfo.numParams:args.size], check isDefEq (.proj fInfo.induct (i - fInfo.numParams) t) args[i]
-  -- We express this as a fold over the list of indices
+  -- a3 : c.TrExprS ty₁ e₁', b3 : c.TrExprS ty₂ e₂'
+  -- Get AppStack for e₂ to access individual arguments
+  have ⟨he₂_app⟩ := AppStack.build (e₂.mkAppList_getAppArgsList ▸ he₂)
   let args := e₂.getAppArgs
-  -- Use a recursive helper to iterate
-  let rec loop (i : Nat) (h : i < args.size) : RecM Bool :=
-    unless ← isDefEqCore.WF (TrExprS.proj he₁ rfl) (by
-      -- We need a TrExprS for args[i]; we can get it from he₂ since args[i] is a subexpression
-      -- Actually, we don't have a direct TrExprS for args[i]
-      -- Let's use the fact that args[i] is a subexpression of e₂
-      -- We can use TrExprS.app or similar
-      -- But this is complex. Let's try a different approach.
-      sorry) do return false
-    if h' : i + 1 < args.size then loop (i + 1) h' else return true
-  -- Start the loop from fInfo.numParams
-  -- But we need to know fInfo.numParams
-  -- This is getting too complex. Let's try a simpler approach.
-  sorry
+  -- Define the loop as a recursive function over Nat index
+  let rec loop (i : Nat) : RecM Bool := do
+    if h : i < args.size then
+      have h_arg := AppStack.getArgTrExprS he₂_app i h
+      have h_proj : c.TrExprS (.proj fInfo.induct (i - fInfo.numParams) e₁) e₁' :=
+        TrExprS.proj he₁ rfl
+      rcases h_arg with ⟨a', h_arg'⟩
+      unless ← isDefEq (.proj fInfo.induct (i - fInfo.numParams) e₁) args[i] do return false
+      loop (i + 1)
+    else
+      return true
+  -- Prove WF for loop by well-founded recursion on the fuel parameter
+  -- We use the same pattern as isDefEqApp.WF: define loop.WF and prove by cases
+  have hloop : RecM.WF c s (loop fInfo.numParams) fun b _ => b = true → c.IsDefEqU e₁' e₂' := by
+    let rec loop.WF (i : Nat) : RecM.WF c s (loop i) (fun b _ => b = true → c.IsDefEqU e₁' e₂') := by
+      unfold loop
+      split
+      · rename_i h
+        have h_arg := AppStack.getArgTrExprS he₂_app i h
+        have h_proj : c.TrExprS (.proj fInfo.induct (i - fInfo.numParams) e₁) e₁' :=
+          TrExprS.proj he₁ rfl
+        rcases h_arg with ⟨a', h_arg'⟩
+        -- WF for isDefEq call, then chain with loop (i+1)
+        refine (isDefEq.WF h_proj h_arg').bind fun b _ _ h_isDefEq => ?_
+        split
+        · -- b = true, continue with loop (i+1)
+          exact loop.WF (i + 1)
+        · -- b = false, return false
+          exact .pure fun hfalse => False.elim hfalse
+      · -- i >= args.size, return true
+        exact .pure fun htrue => htrue rfl
+    exact loop.WF fInfo.numParams
+  -- The goal after the let and for loop is definitionally equal to loop fInfo.numParams
+  -- because the for loop desugars to the same recursive function
+  -- We use `simpa` to match the goal with hloop
+  simpa
 
 theorem tryEtaStruct.WF {c : VContext} {s : VState}
     (he₁ : c.TrExprS e₁ e₁') (he₂ : c.TrExprS e₂ e₂') :
