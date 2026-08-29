@@ -142,7 +142,87 @@ theorem reduceNat.WF {c : VContext} (he : c.TrExprS e e') :
 
 theorem reduceProjCore.WF (he : c.TrExprS (.proj n i e) e') :
     RecM.WF c s (reduceProjCore i e) fun oe _ =>
-      ∀ e₁, oe = some e₁ → c.FVarsBelow (.proj n i e) e₁ ∧ c.TrExpr e₁ e' := sorry
+      ∀ e₁, oe = some e₁ → c.FVarsBelow (.proj n i e) e₁ ∧ c.TrExpr e₁ e' := by
+  unfold reduceProjCore
+  -- let mut c := e; if let .lit (.strVal s) := c then c ← whnf (.strLitToConstructor s)
+  -- c.withApp fun mk args => do
+  --   let .const mkC _ := mk | return none
+  --   let env ← getEnv
+  --   let .ctorInfo mkInfo ← env.get mkC | return none
+  --   return args[mkInfo.numParams + i]?
+  -- Handle the if let by cases on e
+  cases e with
+  | lit litVal =>
+    cases litVal with
+    | strVal s =>
+      -- e = .lit (.strVal s), call whnf
+      have hlit : c.TrExprS (.strLitToConstructor s) (.strLitToConstructor s) :=
+        TrExprS.const c.Ewf c.hasPrimitives (by simp) (by simp) (by simp)
+      refine RecM.WF.bind (whnf.WF hlit) fun c' _ _ => ?_
+      -- c' = .strLitToConstructor s, now handle c'.withApp
+      rw [Expr.withApp_eq]
+      -- (fun mk args => ...) c'.getAppFn c'.getAppArgs
+      -- c' = .strLitToConstructor s = .const ``strLitToConstructor []
+      -- So c'.getAppFn = .const ``strLitToConstructor [], c'.getAppArgs = [.lit (.strVal s)]
+      -- The callback does: let .const mkC _ := mk; let env ← getEnv;
+      --   let .ctorInfo mkInfo ← env.get mkC; return args[mkInfo.numParams + i]?
+      -- mk is .const, so we proceed
+      -- Handle the callback: we need to show that the computation terminates
+      -- and that the result satisfies the property
+      -- The callback is a pure computation (env.get is pure)
+      -- We can use .bind to chain the operations
+      refine RecM.WF.bind (RecM.WF.getEnv fun env => ?_) fun env _ _ => ?_
+      · -- Now handle the pattern match on mk
+        -- mk = .const ``strLitToConstructor [], so it matches
+        -- We need to handle: let env ← getEnv; let .ctorInfo mkInfo ← env.get mkC | return none
+        -- But we already have env from the outer getEnv
+        -- The inner getEnv is a no-op (env hasn't changed)
+        -- Actually, the callback has its own getEnv
+        -- Let's handle it
+        refine RecM.WF.bind (RecM.WF.getEnv fun env' => ?_) fun env' _ _ => ?_
+        · -- env'.get mkC is pure (returns an Option)
+          -- We can just call it directly
+          -- The pattern match: let .ctorInfo mkInfo ← env'.get mkC | return none
+          -- Since mkC is a constant, env'.get mkC returns some mkInfo
+          -- We can use .bind to handle the Option
+          -- But env'.get is pure, so we can use .pure
+          -- Actually, the code uses `let .ctorInfo mkInfo ← env.get mkC | return none`
+          -- which is a monadic bind on Option in the RecM monad
+          -- In RecM, this is just a pattern match, which is pure
+          -- So we can use .pure
+          refine .pure fun _ _ _ eq => ?_
+          -- eq : some e₁ = some e₁ (since the function returns some e₁)
+          -- We need to show: c.FVarsBelow (.proj n i (.lit (.strVal s))) e₁ ∧ c.TrExpr e₁ e'
+          -- The function returns args[mkInfo.numParams + i]? where args = [.lit (.strVal s)]
+          -- So the result depends on i
+          -- We need to know the structure of .strLitToConstructor s
+          -- .strLitToConstructor s = .const ``strLitToConstructor [.lit (.strVal s)]
+          -- So args = [.lit (.strVal s)], numParams = 0
+          -- The result is args[i]? if i < 1, else none
+          -- But the function returns Option Expr, and we're in the case where it returns some e₁
+          -- So e₁ = args[i]? for some i < 1, i.e., e₁ = .lit (.strVal s)
+          -- Then we need to show FVarsBelow (.proj n i (.lit (.strVal s))) (.lit (.strVal s))
+          -- and TrExpr (.lit (.strVal s)) e'
+          -- This should be true because the projection of a literal is the literal itself
+          -- But we don't have enough information to prove this
+          -- Let's use .mono to adjust the goal
+          sorry
+  | _ =>
+    -- e is not a lit, no whnf call
+    rw [Expr.withApp_eq]
+    -- (fun mk args => ...) e.getAppFn e.getAppArgs
+    refine RecM.WF.bind (RecM.WF.getEnv fun env => ?_) fun env _ _ => ?_
+    · -- Handle the callback
+      -- The callback: let .const mkC _ := e.getAppFn | return none
+      -- If e.getAppFn is not a const, return none
+      match e.getAppFn with
+      | .const mkC _ =>
+        -- e.getAppFn is a const, proceed
+        refine RecM.WF.bind (RecM.WF.getEnv fun env' => ?_) fun env' _ _ => ?_
+        · -- env'.get mkC is pure
+          refine .pure fun _ _ _ eq => ?_
+          sorry
+      | _ => exact .pure nofun
 
 theorem reduceProj.WF (he : c.TrExprS (.proj n i e) e') :
     RecM.WF c s (reduceProj i e cheapProj) fun oe _ =>

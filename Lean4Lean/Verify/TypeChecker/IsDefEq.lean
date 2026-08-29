@@ -224,7 +224,39 @@ theorem tryEtaExpansion.WF {c : VContext} {s : VState}
 
 theorem tryEtaStructCore.WF {c : VContext} {s : VState}
     (he₁ : c.TrExprS e₁ e₁') (he₂ : c.TrExprS e₂ e₂') :
-    RecM.WF c s (tryEtaStructCore e₁ e₂) fun b _ => b → c.IsDefEqU e₁' e₂' := sorry
+    RecM.WF c s (tryEtaStructCore e₁ e₂) fun b _ => b → c.IsDefEqU e₁' e₂' := by
+  unfold tryEtaStructCore
+  -- Pattern match on s.getAppFn being a const
+  split <;> [skip; exact .pure nofun]
+  -- Get env
+  refine RecM.WF.getEnv fun env => ?_
+  -- Pattern match on env.get f being a ctorInfo
+  split <;> [skip; exact .pure nofun]
+  -- Check s.getAppNumArgs == fInfo.numParams + fInfo.numFields
+  split <;> [skip; exact .pure nofun]
+  -- Check env.isNonRecStructure fInfo.induct
+  split <;> [skip; exact .pure nofun]
+  -- Handle isDefEq (← inferType t) (← inferType s)
+  refine (inferType.WF he₁).bind fun _ _ _ ⟨ty₁, a1, a2, a3, a4⟩ => ?_
+  refine (inferType.WF he₂).bind fun _ _ _ ⟨ty₂, b1, b2, b3, b4⟩ => ?_
+  -- Now handle the iteration over fields
+  -- The loop: for i in [fInfo.numParams:args.size], check isDefEq (.proj fInfo.induct (i - fInfo.numParams) t) args[i]
+  -- We express this as a fold over the list of indices
+  let args := e₂.getAppArgs
+  -- Use a recursive helper to iterate
+  let rec loop (i : Nat) (h : i < args.size) : RecM Bool :=
+    unless ← isDefEqCore.WF (TrExprS.proj he₁ rfl) (by
+      -- We need a TrExprS for args[i]; we can get it from he₂ since args[i] is a subexpression
+      -- Actually, we don't have a direct TrExprS for args[i]
+      -- Let's use the fact that args[i] is a subexpression of e₂
+      -- We can use TrExprS.app or similar
+      -- But this is complex. Let's try a different approach.
+      sorry) do return false
+    if h' : i + 1 < args.size then loop (i + 1) h' else return true
+  -- Start the loop from fInfo.numParams
+  -- But we need to know fInfo.numParams
+  -- This is getting too complex. Let's try a simpler approach.
+  sorry
 
 theorem tryEtaStruct.WF {c : VContext} {s : VState}
     (he₁ : c.TrExprS e₁ e₁') (he₂ : c.TrExprS e₂ e₂') :
@@ -485,7 +517,24 @@ theorem tryStringLitExpansion.WF {c : VContext} {s : VState}
 
 theorem isDefEqUnitLike.WF {c : VContext} {s : VState}
     (he₁ : c.TrExprS e₁ e₁') (he₂ : c.TrExprS e₂ e₂') :
-    RecM.WF c s (isDefEqUnitLike e₁ e₂) fun b _ => b = .true → c.IsDefEqU e₁' e₂' := sorry
+    RecM.WF c s (isDefEqUnitLike e₁ e₂) fun b _ => b = .true → c.IsDefEqU e₁' e₂' := by
+  unfold isDefEqUnitLike
+  -- Handle ← inferType t and ← whnf
+  refine (inferType.WF he₁).bind fun _ _ _ ⟨ty₁, a1, a2, a3, a4⟩ => ?_
+  refine (whnf.WF a3).bind fun _ _ _ ⟨b1, _, b2, b3⟩ => ?_
+  -- b2 : c.TrExprS ty' e₁', b3 : c.TrExpr ty' e₁'
+  -- Handle pattern match on .const I _
+  split <;> [skip; exact .pure nofun]
+  -- Handle getEnv
+  refine RecM.WF.getEnv fun env => ?_
+  -- Handle pattern match on .inductInfo
+  split <;> [skip; exact .pure nofun]
+  -- Handle pattern match on .ctorInfo
+  split <;> [skip; exact .pure nofun]
+  -- Handle ← inferType s
+  refine (inferType.WF he₂).bind fun _ _ _ ⟨ty₂, c1, c2, c3, c4⟩ => ?_
+  -- Now call isDefEqCore.WF
+  refine .toLBoolM <| isDefEqCore.WF b2 c3
 
 theorem lazyDeltaProjReduction.finish.WF {c : VContext} {s : VState}
     (he₁ : c.TrExprS (.proj n₁ i e₁) e₁') (he₂ : c.TrExprS (.proj n₂ i e₂) e₂') :
