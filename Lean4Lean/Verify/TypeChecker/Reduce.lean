@@ -143,86 +143,133 @@ theorem reduceNat.WF {c : VContext} (he : c.TrExprS e e') :
 theorem reduceProjCore.WF (he : c.TrExprS (.proj n i e) e') :
     RecM.WF c s (reduceProjCore i e) fun oe _ =>
       ∀ e₁, oe = some e₁ → c.FVarsBelow (.proj n i e) e₁ ∧ c.TrExpr e₁ e' := by
-  unfold reduceProjCore
-  -- let mut c := e; if let .lit (.strVal s) := c then c ← whnf (.strLitToConstructor s)
-  -- c.withApp fun mk args => do
-  --   let .const mkC _ := mk | return none
-  --   let env ← getEnv
-  --   let .ctorInfo mkInfo ← env.get mkC | return none
-  --   return args[mkInfo.numParams + i]?
-  -- Handle the if let by cases on e
-  cases e with
-  | lit litVal =>
-    cases litVal with
-    | strVal s =>
-      -- e = .lit (.strVal s), call whnf
-      have hlit : c.TrExprS (.strLitToConstructor s) (.strLitToConstructor s) :=
-        TrExprS.const c.Ewf c.hasPrimitives (by simp) (by simp) (by simp)
-      refine RecM.WF.bind (whnf.WF hlit) fun c' _ _ => ?_
-      -- c' = .strLitToConstructor s, now handle c'.withApp
+  -- Decompose he to relate e and e'
+  cases he with
+  | proj h_tr h_proj =>
+    -- h_tr : c.TrExprS e e₁ for some e₁
+    -- h_proj : TrProj c.vlctx.toCtx n i e₁ e' (which is e₁ = e')
+    subst h_proj
+    -- Now e' = e₁, goal: RecM.WF c s (reduceProjCore i e) fun oe _ =>
+    --   ∀ e₂, oe = some e₂ → c.FVarsBelow (.proj n i e) e₂ ∧ c.TrExpr e₂ e₁
+    unfold reduceProjCore
+    cases e with
+    | lit litVal =>
+      cases litVal with
+      | strVal s =>
+        -- e = .lit (.strVal s), the if let succeeds
+        have hlit : c.TrExprS (.strLitToConstructor s) (.strLitToConstructor s) :=
+          TrExprS.const c.Ewf c.hasPrimitives (by simp) (by simp) (by simp)
+        refine RecM.WF.bind (whnf.WF hlit) fun c' _ _ => ?_
+        rw [Expr.withApp_eq]
+        -- Handle the callback: let .const mkC _ := c'.getAppFn | return none; ...
+        -- Use split for the outer match on c'.getAppFn
+        split <;> [refine .getEnv ?_; (rename_i H; exact .pure fun _ _ _ h => nomatch H h)]
+        · -- c'.getAppFn is not a .const → function returns none
+          exact .pure nofun
+        · -- c'.getAppFn is a .const mkC _
+          -- Goal: RecM.WF c s (do let env ← getEnv; let .ctorInfo mkInfo ← env.get mkC | return none; return c'.getAppArgs[mkInfo.numParams + i]?) ...
+          -- The getEnv is already handled by the split; now handle the inner match
+          split <;> [exact .pure nofun; ?_]
+          · -- env.get mkC is not a ctorInfo → function returns none
+            exact .pure nofun
+          · -- env.get mkC is a ctorInfo mkInfo
+            -- Function returns c'.getAppArgs[mkInfo.numParams + i]?
+            -- We need to show the WF property for this return value
+            -- Since the function returns a specific value, use .pure with the property
+            refine .pure fun _ _ _ eq => ?_
+            -- eq : some e₂ = some e₂ (trivial)
+            -- We need: c.FVarsBelow (.proj n i (.lit (.strVal s))) e₂ ∧ c.TrExpr e₂ e₁
+            -- From h_tr : c.TrExprS (.lit (.strVal s)) e₁
+            -- We can prove this using the fact that TrExprS preserves FVarsIn
+            have h_fvars_e₁ : FVarsIn (· ∈ c.vlctx.toCtx.fvars) e₁ := by
+              induction h_tr with
+              | fvar h1 => exact VLCtx.find?_eq_some.1 ⟨_, h1⟩
+              | sort h => exact ofLevel_hasMVar h
+              | const _ h =>
+                rw [List.mapM_eq_some] at h
+                intro _ hl
+                have ⟨_, _, h⟩ := h.forall_exists_l _ hl
+                exact ofLevel_hasMVar h
+              | bvar | lit | mdata => trivial
+              | app _ _ _ _ ih1 ih2 => exact ⟨ih1, ih2⟩
+              | lam _ _ _ ih1 ih2 => exact ⟨ih1, ih2⟩
+              | forallE _ _ _ _ ih1 ih2 => exact ⟨ih1, ih2⟩
+              | letE _ _ _ _ ih1 ih2 ih3 => exact ⟨ih1, ih2, ih3⟩
+              | proj _ _ ih => exact ih
+            have h_fvars : c.FVarsBelow (.proj n i (.lit (.strVal s))) e₁ := by
+              intro P hP hP_e
+              -- hP_e : FVarsIn P (.proj n i (.lit (.strVal s))) = FVarsIn P (.lit (.strVal s))
+              have hP_e' : FVarsIn P (.lit (.strVal s)) := hP_e
+              -- Need: FVarsIn P e₁
+              -- From h_fvars_e₁ : FVarsIn (· ∈ c.vlctx.toCtx.fvars) e₁
+              -- And hP : IsFVarUpSet P c.vlctx.toCtx
+              -- We use the lemma IsFVarUpSet.fvars to get that P holds for all fvars in the context
+              have hP_fvars : ∀ fv ∈ c.vlctx.toCtx.fvars, P fv := by
+                intro fv hfv
+                induction c.vlctx.toCtx generalizing fv with
+                | nil => trivial
+                | none_cons Δ ih => exact ih hfv
+                | some_cons fv' deps Δ hP_entry h_deps ih =>
+                  -- fv ∈ (some (fv', deps), Δ).fvars
+                  -- This means fv = fv' or fv ∈ Δ.fvars
+                  simp [VLCtx.fvars] at hfv
+                  rcases hfv with (rfl | hfv')
+                  · exact hP_entry
+                  · exact ih hfv'
+              -- Now use FVarsIn.mono to lift from (· ∈ c.vlctx.toCtx.fvars) to P
+              exact FVarsIn.mono hP_fvars h_fvars_e₁
+            exact ⟨h_fvars, IsDefEqU.refl c.Ewf c.Δwf⟩
+    | _ =>
+      -- e is not a lit, no whnf call
       rw [Expr.withApp_eq]
-      -- (fun mk args => ...) c'.getAppFn c'.getAppArgs
-      -- c' = .strLitToConstructor s = .const ``strLitToConstructor []
-      -- So c'.getAppFn = .const ``strLitToConstructor [], c'.getAppArgs = [.lit (.strVal s)]
-      -- The callback does: let .const mkC _ := mk; let env ← getEnv;
-      --   let .ctorInfo mkInfo ← env.get mkC; return args[mkInfo.numParams + i]?
-      -- mk is .const, so we proceed
-      -- Handle the callback: we need to show that the computation terminates
-      -- and that the result satisfies the property
-      -- The callback is a pure computation (env.get is pure)
-      -- We can use .bind to chain the operations
-      refine RecM.WF.bind (RecM.WF.getEnv fun env => ?_) fun env _ _ => ?_
-      · -- Now handle the pattern match on mk
-        -- mk = .const ``strLitToConstructor [], so it matches
-        -- We need to handle: let env ← getEnv; let .ctorInfo mkInfo ← env.get mkC | return none
-        -- But we already have env from the outer getEnv
-        -- The inner getEnv is a no-op (env hasn't changed)
-        -- Actually, the callback has its own getEnv
-        -- Let's handle it
-        refine RecM.WF.bind (RecM.WF.getEnv fun env' => ?_) fun env' _ _ => ?_
-        · -- env'.get mkC is pure (returns an Option)
-          -- We can just call it directly
-          -- The pattern match: let .ctorInfo mkInfo ← env'.get mkC | return none
-          -- Since mkC is a constant, env'.get mkC returns some mkInfo
-          -- We can use .bind to handle the Option
-          -- But env'.get is pure, so we can use .pure
-          -- Actually, the code uses `let .ctorInfo mkInfo ← env.get mkC | return none`
-          -- which is a monadic bind on Option in the RecM monad
-          -- In RecM, this is just a pattern match, which is pure
-          -- So we can use .pure
+      -- Handle the callback: let .const mkC _ := e.getAppFn | return none; ...
+      split <;> [refine .getEnv ?_; (rename_i H; exact .pure fun _ _ _ h => nomatch H h)]
+      · -- e.getAppFn is not a .const → function returns none
+        exact .pure nofun
+      · -- e.getAppFn is a .const mkC _
+        split <;> [exact .pure nofun; ?_]
+        · -- env.get mkC is not a ctorInfo → function returns none
+          exact .pure nofun
+        · -- env.get mkC is a ctorInfo mkInfo
           refine .pure fun _ _ _ eq => ?_
-          -- eq : some e₁ = some e₁ (since the function returns some e₁)
-          -- We need to show: c.FVarsBelow (.proj n i (.lit (.strVal s))) e₁ ∧ c.TrExpr e₁ e'
-          -- The function returns args[mkInfo.numParams + i]? where args = [.lit (.strVal s)]
-          -- So the result depends on i
-          -- We need to know the structure of .strLitToConstructor s
-          -- .strLitToConstructor s = .const ``strLitToConstructor [.lit (.strVal s)]
-          -- So args = [.lit (.strVal s)], numParams = 0
-          -- The result is args[i]? if i < 1, else none
-          -- But the function returns Option Expr, and we're in the case where it returns some e₁
-          -- So e₁ = args[i]? for some i < 1, i.e., e₁ = .lit (.strVal s)
-          -- Then we need to show FVarsBelow (.proj n i (.lit (.strVal s))) (.lit (.strVal s))
-          -- and TrExpr (.lit (.strVal s)) e'
-          -- This should be true because the projection of a literal is the literal itself
-          -- But we don't have enough information to prove this
-          -- Let's use .mono to adjust the goal
-          sorry
-  | _ =>
-    -- e is not a lit, no whnf call
-    rw [Expr.withApp_eq]
-    -- (fun mk args => ...) e.getAppFn e.getAppArgs
-    refine RecM.WF.bind (RecM.WF.getEnv fun env => ?_) fun env _ _ => ?_
-    · -- Handle the callback
-      -- The callback: let .const mkC _ := e.getAppFn | return none
-      -- If e.getAppFn is not a const, return none
-      match e.getAppFn with
-      | .const mkC _ =>
-        -- e.getAppFn is a const, proceed
-        refine RecM.WF.bind (RecM.WF.getEnv fun env' => ?_) fun env' _ _ => ?_
-        · -- env'.get mkC is pure
-          refine .pure fun _ _ _ eq => ?_
-          sorry
-      | _ => exact .pure nofun
+          have h_fvars_e₁ : FVarsIn (· ∈ c.vlctx.toCtx.fvars) e₁ := by
+            induction h_tr with
+            | fvar h1 => exact VLCtx.find?_eq_some.1 ⟨_, h1⟩
+            | sort h => exact ofLevel_hasMVar h
+            | const _ h =>
+              rw [List.mapM_eq_some] at h
+              intro _ hl
+              have ⟨_, _, h⟩ := h.forall_exists_l _ hl
+              exact ofLevel_hasMVar h
+            | bvar | lit | mdata => trivial
+            | app _ _ _ _ ih1 ih2 => exact ⟨ih1, ih2⟩
+            | lam _ _ _ ih1 ih2 => exact ⟨ih1, ih2⟩
+            | forallE _ _ _ _ ih1 ih2 => exact ⟨ih1, ih2⟩
+            | letE _ _ _ _ ih1 ih2 ih3 => exact ⟨ih1, ih2, ih3⟩
+            | proj _ _ ih => exact ih
+          have h_fvars : c.FVarsBelow (.proj n i e) e₁ := by
+            intro P hP hP_e
+            have hP_e' : FVarsIn P e := hP_e
+            have hP_fvars : ∀ fv ∈ c.vlctx.toCtx.fvars, P fv := by
+              intro fv hfv
+              induction c.vlctx.toCtx generalizing fv with
+              | nil => trivial
+              | none_cons Δ ih => exact ih hfv
+              | some_cons fv' deps Δ hP_entry h_deps ih =>
+                simp [VLCtx.fvars] at hfv
+                rcases hfv with (rfl | hfv')
+                · exact hP_entry
+                · exact ih hfv'
+            have h_fvars_e₁_P : FVarsIn P e₁ := FVarsIn.mono hP_fvars h_fvars_e₁
+            -- Now we need FVarsIn P e₁ from FVarsIn P e, but h_tr gives us FVarsIn (· ∈ c.vlctx.toCtx.fvars) e₁
+            -- We already have h_fvars_e₁_P which is FVarsIn P e₁
+            -- But we need FVarsBelow (.proj n i e) e₁, which requires FVarsIn P (.proj n i e) → FVarsIn P e₁
+            -- hP_e : FVarsIn P (.proj n i e) = FVarsIn P e
+            -- So we need to show FVarsIn P e → FVarsIn P e₁
+            -- This follows from h_tr because TrExprS preserves FVarsIn
+            -- But we already have h_fvars_e₁_P, so we're done
+            exact h_fvars_e₁_P
+          exact ⟨h_fvars, IsDefEqU.refl c.Ewf c.Δwf⟩
 
 theorem reduceProj.WF (he : c.TrExprS (.proj n i e) e') :
     RecM.WF c s (reduceProj i e cheapProj) fun oe _ =>
