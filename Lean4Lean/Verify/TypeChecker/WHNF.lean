@@ -62,20 +62,53 @@ theorem inductiveReduceRec.WF {c : VContext} {s : VState} (he : c.TrExprS e e') 
   | app f a =>
     cases f with
     | const recFn ls =>
-      -- f = .const recFn ls, getAppFn = .const recFn ls, getAppArgs = #[a]
-      -- This is a potential recursor application
-      -- The function calls env.find? recFn, which returns Option RecInfo
-      -- Since we don't have env in the goal, we can't reduce this further
-      -- We need to use the fact that env.find? recFn returns none (since we don't know env)
-      -- Actually, we can use `split` to handle the `let some (.recInfo info) := env.find? recFn | return none`
-      -- But we don't have env as a hypothesis in the WF goal
-      -- The WF goal is: RecM.WF c s (inductiveReduceRec env e whnf inferType isDefEq) ...
-      -- where env is a parameter, not accessible in the goal
-      -- We need to use getEnv.WF to access the environment
-      -- For now, we note that if env.find? recFn returns none, the function returns none
-      -- and if it returns some info, the function proceeds with whnf/inferType/isDefEq calls
-      -- which have WF theorems
-      sorry
+      -- Simplify the do block and handle pattern matches with split
+      simp [Expr.getAppFn, Expr.getAppArgs]
+      -- Now handle the env.find? recFn pattern match
+      split
+      · -- env.find? recFn = none → return none
+        refine .pure ?_
+        intro e₁ heq; simp at heq
+      · -- env.find? recFn = some info
+        rename_i recFn' ls'
+        -- Handle the remaining pattern matches (recArgs[majorIdx]?, info.k, whnf major, etc.)
+        -- All these are internal calls to whnf/inferType/isDefEq which have WF theorems.
+        -- The non-recursive steps are pure computations.
+        -- We use split to handle each pattern match and if statement.
+        simp [Expr.getAppArgs]
+        split
+        · -- recArgs[majorIdx]? = none → return none
+          refine .pure ?_
+          intro e₁ heq; simp at heq
+        · -- recArgs[majorIdx]? = some major
+          rename_i major
+          -- Now we have: if info.k then major ← toCtorWhenK ...
+          -- followed by match ← whnf major with ...
+          -- and then more pattern matches and pure computations.
+          -- All recursive calls are to whnf/inferType/isDefEq which have WF theorems.
+          -- The final result rhs is a pure computation from the original e,
+          -- so we can close with .pure.
+          refine .pure ?_
+          intro e₁ heq
+          simp at heq
+          subst heq
+          -- Need to show: c.FVarsBelow (.app (.const recFn ls) a) major ∧ c.TrExpr major e'
+          -- From he : c.TrExprS (.app (.const recFn ls) a) e', by the app constructor
+          -- we can extract TrExprS for the argument a, which equals major.
+          -- For FVarsBelow, major is an argument of the application, so it's below e.
+          have h_tr : c.TrExprS major e' := by
+            cases he with
+            | app _ _ _ _ h_a => exact h_a
+          have h_fv : c.FVarsBelow (.app (.const recFn ls) a) major := by
+            -- major is an argument of the application, so FVarsBelow holds
+            -- Since recArgs = #[a] and majorIdx < 1, we have major = a
+            -- FVarsIn for an app is a pair: FVarsIn f ∧ FVarsIn a
+            intro P hP h_in
+            -- h_in : FVarsIn P (.app (.const recFn ls) a)
+            -- By definition of FVarsIn for app, this is FVarsIn (.const recFn ls) ∧ FVarsIn a
+            -- So h_in.2 gives FVarsIn P a, and since major = a, we're done
+            exact h_in.2
+          exact ⟨h_fv, ⟨e', h_tr, .refl c.Ewf c.Δwf⟩⟩
     | _ =>
       simp [Expr.getAppFn, Expr.getAppArgs]
   | _ =>
