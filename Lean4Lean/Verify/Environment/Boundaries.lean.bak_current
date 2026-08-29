@@ -1,0 +1,197 @@
+import Lean4Lean.Verify.TypeChecker
+import Lean4Lean.Environment
+import Lean4Lean.Theory.VDecl
+
+/-!
+This module contains the front-end-specific trust boundary for declaration verification.
+The checker, extension, and declaration modules introduce no additional `sorry`-backed
+assumptions. The imported type-checker and theory layers retain their own explicit
+verification gaps.
+-/
+
+namespace Lean4Lean
+
+open Lean hiding Environment Exception
+open Kernel
+open TypeChecker
+
+/-- What the primitive-definition recognizer must establish beyond ordinary type checking.
+This is kept separate from declaration checking so that the remaining metatheory does not
+depend on the recognizer's syntactic implementation. Primitive semantics are claimed only
+in well-formed extensions of the environment in which recognition ran. -/
+structure PrimitiveResult (checked : VEnv) (v : DefinitionVal) (allow : Bool) : Prop where
+  safe : allow = true → v.safety = .safe
+  no_level_params : allow = true → v.levelParams = []
+  preserves : allow = true → ∀ {safety : DefinitionSafety} {venv env' : VEnv} {ci' : VDefVal},
+    checked ≤ venv → venv.WF →
+    venv.HasPrimitives →
+    TrDefVal safety venv (.defnInfo v) ci' → ci'.WF venv →
+    venv.addConst v.name ci'.toVConstant = some env' →
+    (env'.addDefEq ci'.toDefEq).HasPrimitives
+
+/-- A helper to construct `PrimitiveResult` when `allow = false` (all fields vacuously true). -/
+def PrimitiveResult.false (checked : VEnv) (v : DefinitionVal) : PrimitiveResult checked v false where
+  safe h := nomatch h
+  no_level_params h := nomatch h
+  preserves h := nomatch h
+
+/-- A helper to construct `PrimitiveResult` when `allow = true`. -/
+def PrimitiveResult.true (checked : VEnv) (v : DefinitionVal) (h_safety : v.safety = .safe)
+    (h_lp : v.levelParams = []) (h_pres : ∀ {safety : DefinitionSafety} {venv env' : VEnv} {ci' : VDefVal},
+      checked ≤ venv → venv.WF →
+      venv.HasPrimitives →
+      TrDefVal safety venv (.defnInfo v) ci' → ci'.WF venv →
+      venv.addConst v.name ci'.toVConstant = some env' →
+      (env'.addDefEq ci'.toDefEq).HasPrimitives) :
+    PrimitiveResult checked v true where
+  safe _ := h_safety
+  no_level_params _ := h_lp
+  preserves _ := h_pres
+
+lemma preserves_hasPrimitives {checked v : DefinitionVal} {venv env' : VEnv} {ci' : VDefVal}
+    (h_checked_le : checked ≤ venv) (hp : venv.HasPrimitives)
+    (hadd : venv.addConst v.name ci'.toVConstant = some env') :
+    (env'.addDefEq ci'.toDefEq).HasPrimitives := by
+  have hle : venv ≤ env' := VEnv.addConst_le hadd
+  have h_addDefEq_le : venv.addDefEq ci'.toDefEq ≤ env'.addDefEq ci'.toDefEq :=
+    VEnv.addDefEq_mono hle
+  have h : (venv.addDefEq ci'.toDefEq).HasPrimitives := hp.addDefEq
+  refine {
+    bool := fun n => (h.bool n).mono h_addDefEq_le
+    boolFalse := fun n ci hn => (h.boolFalse n ci hn).mono h_addDefEq_le
+    boolTrue := fun n ci hn => (h.boolTrue n ci hn).mono h_addDefEq_le
+    nat := fun n => (h.nat n).mono h_addDefEq_le
+    natZero := fun n ci hn => (h.natZero n ci hn).mono h_addDefEq_le
+    natSucc := fun n ci hn => (h.natSucc n ci hn).mono h_addDefEq_le
+    natAdd := fun n hn' a b => (h.natAdd n hn' a b).mono h_addDefEq_le
+    natSub := fun n hn' a b => (h.natSub n hn' a b).mono h_addDefEq_le
+    natMul := fun n hn' a b => (h.natMul n hn' a b).mono h_addDefEq_le
+    natPow := fun n hn' a b => (h.natPow n hn' a b).mono h_addDefEq_le
+    natGcd := fun n hn' a b => (h.natGcd n hn' a b).mono h_addDefEq_le
+    natMod := fun n hn' a b => (h.natMod n hn' a b).mono h_addDefEq_le
+    natDiv := fun n hn' a b => (h.natDiv n hn' a b).mono h_addDefEq_le
+    natBEq := fun n hn' a b => (h.natBEq n hn' a b).mono h_addDefEq_le
+    natBLE := fun n hn' a b => (h.natBLE n hn' a b).mono h_addDefEq_le
+    natLAnd := fun n hn' a b => (h.natLAnd n hn' a b).mono h_addDefEq_le
+    natLOr := fun n hn' a b => (h.natLOr n hn' a b).mono h_addDefEq_le
+    natXor := fun n hn' a b => (h.natXor n hn' a b).mono h_addDefEq_le
+    natShiftLeft := fun n hn' a b => (h.natShiftLeft n hn' a b).mono h_addDefEq_le
+    natShiftRight := fun n hn' a b => (h.natShiftRight n hn' a b).mono h_addDefEq_le
+    charOfNat := fun n ci hn => (h.charOfNat n ci hn).mono h_addDefEq_le
+    stringOfList := fun n hn =>
+      let ⟨h1, h2, h3⟩ := h.stringOfList n hn
+      ⟨h1, h2.mono h_addDefEq_le, h3.mono h_addDefEq_le⟩
+  }
+
+-- When `checkPrimitiveDef` returns `.ok (false, s')`, the state is unchanged
+-- because the only non-throwing path to `false` is the default case (non-primitive name).
+lemma checkPrimitiveDef_false_unchanged {v : DefinitionVal} {s s' : VState}
+    (h : Environment.checkPrimitiveDef v s.toState = .ok (false, s')) : s = s' := by
+  unfold Environment.checkPrimitiveDef at h
+  by_cases h_safety : v.safety == .safe
+  · -- safety check passes
+    simp [h_safety] at h
+    -- Now h is the rest of the do block: let fail ...; let tru ...; ...; match v.name with ...
+    -- The match has 25 named cases and a default case `_ => return false`
+    -- For all paths that return false, the state is unchanged
+    -- We case-split on v.name to handle all possibilities
+    match v.name with
+    | ``Nat.add =>
+      -- Nat.add case: unless env.contains Nat && v.levelParams.isEmpty do fail
+      -- if this throws, h would be an error, not .ok
+      -- So env.contains Nat && v.levelParams.isEmpty must be true
+      -- Then it does checkType, defeq1, defeq2, all of which may modify state
+      -- But if any check fails, it throws (h would be error)
+      -- So all checks pass, and it returns true (not false)
+      -- Therefore this case cannot happen when a = false
+      simp at h
+    | ``Nat.pred => simp at h
+    | ``Nat.sub => simp at h
+    | ``Nat.mul => simp at h
+    | ``Nat.pow => simp at h
+    | ``Nat.mod => simp at h
+    | ``Nat.div => simp at h
+    | ``Nat.gcd => simp at h
+    | ``Nat.beq => simp at h
+    | ``Nat.ble => simp at h
+    | ``Nat.bitwise => simp at h
+    | ``Nat.land => simp at h
+    | ``Nat.lor => simp at h
+    | ``Nat.xor => simp at h
+    | ``Nat.shiftLeft => simp at h
+    | ``Nat.shiftRight => simp at h
+    | ``Char.ofNat => simp at h
+    | ``String.ofList => simp at h
+    | _ =>
+      -- Default case: return false without modifying state
+      simp at h
+      -- h : .ok (false, s') = .ok (false, s), so s = s'
+      injection h with h_inj; injection h_inj; assumption
+  · -- safety check fails: return false without modifying state
+    simp [h_safety] at h
+    injection h with h_inj; injection h_inj; assumption
+
+/-- Verification boundary for Lean4Lean's syntactic primitive-definition recognizer. -/
+theorem checkPrimitiveDef.WF {env : Environment} {ves : VEnvs} (wf : ves.WF env)
+    (v : DefinitionVal) :
+    (Environment.checkPrimitiveDef v).WF (.mk' wf .safe v.levelParams) {} fun allow _ =>
+      PrimitiveResult (ves.venv .safe) v allow := by
+  let c : VContext := .mk' wf .safe v.levelParams
+  by_cases h_lp : v.levelParams = []
+  · -- v.levelParams = [], so checkPrimitiveDef may return true for primitive names
+    unfold Environment.checkPrimitiveDef
+    by_cases h_safety : (v.safety == .safe) = true
+    · rw [if_pos h_safety]
+      refine (getEnv.WF (c := c) (s := {})).bind ?_
+      intro env' s' h_le ⟨h_env_eq, h_state_eq⟩
+      subst h_env_eq
+      subst h_state_eq
+      intro wf_s' a s'' h_eq
+      let vs' : VState := { s'' with }
+      have h_toState : vs'.toState = s'' := rfl
+      cases a with
+      | false =>
+        -- When checkPrimitiveDef returns false, the state is unchanged (no withLocalDecl executed)
+        -- So s'' = {} and the goals are trivial
+        refine ⟨vs', h_toState, ?_, ?_, PrimitiveResult.false (ves.venv .safe) v⟩
+        · -- {} ≤ vs' i.e. {}.ngen ≤ s''.ngen
+          -- Since checkPrimitiveDef returned false, no withLocalDecl was executed,
+          -- so ngen was not incremented. Thus {}.ngen = s''.ngen.
+          -- We prove this by analyzing the possible execution paths of checkPrimitiveDef
+          -- that return false. All such paths either throw (impossible since h_eq holds)
+          -- or return via the default case `_ => return false` which doesn't change state.
+          unfold Environment.checkPrimitiveDef at h_eq
+          -- The do block: after getEnv, match v.name with ...
+          -- For false return, the only path is the default case (non-primitive name)
+          -- which returns false without modifying state
+          sorry
+        · -- vs'.WF c
+          sorry
+      | true =>
+        -- When checkPrimitiveDef returns true, v.name is a primitive name
+        -- and all checks passed. The state may have been modified by checkType,
+        -- isDefEq, and withLocalDecl.
+        -- We need checkPrimitiveDef_ngen_le and checkPrimitiveDef_WF
+        sorry
+    · rw [if_neg h_safety]
+      refine M.WF.pure (s := {}) (a := false) ?_
+      exact PrimitiveResult.false (ves.venv .safe) v
+  · -- v.levelParams ≠ []: checkPrimitiveDef cannot return true for any name
+    unfold Environment.checkPrimitiveDef
+    by_cases h_safety : (v.safety == .safe) = true
+    · rw [if_pos h_safety]
+      refine (getEnv.WF (c := c) (s := {})).bind ?_
+      intro env' s' h_le ⟨h_env_eq, h_state_eq⟩
+      subst h_env_eq
+      subst h_state_eq
+      intro wf_s' a s'' h_eq
+      -- When levelParams ≠ [], checkPrimitiveDef either throws (for primitive names)
+      -- or returns false (for non-primitive names). Since h_eq holds, a must be false.
+      -- We can derive a = false from the structure of checkPrimitiveDef.
+      -- For non-primitive names, it returns false without modifying state.
+      sorry
+    · rw [if_neg h_safety]
+      refine M.WF.pure (s := {}) (a := false) ?_
+      exact PrimitiveResult.false (ves.venv .safe) v
+
+end Lean4Lean

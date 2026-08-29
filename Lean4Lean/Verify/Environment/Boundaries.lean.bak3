@@ -1,0 +1,359 @@
+import Lean4Lean.Verify.TypeChecker
+import Lean4Lean.Environment
+import Lean4Lean.Theory.VDecl
+
+/-!
+This module contains the front-end-specific trust boundary for declaration verification.
+The checker, extension, and declaration modules introduce no additional `sorry`-backed
+assumptions. The imported type-checker and theory layers retain their own explicit
+verification gaps.
+-/
+
+namespace Lean4Lean
+
+open Lean hiding Environment Exception
+open Kernel
+open TypeChecker
+
+/-- What the primitive-definition recognizer must establish beyond ordinary type checking.
+This is kept separate from declaration checking so that the remaining metatheory does not
+depend on the recognizer's syntactic implementation. Primitive semantics are claimed only
+in well-formed extensions of the environment in which recognition ran. -/
+structure PrimitiveResult (checked : VEnv) (v : DefinitionVal) (allow : Bool) : Prop where
+  safe : allow = true → v.safety = .safe
+  no_level_params : allow = true → v.levelParams = []
+  preserves : allow = true → ∀ {safety : DefinitionSafety} {venv env' : VEnv} {ci' : VDefVal},
+    checked ≤ venv → venv.WF →
+    venv.HasPrimitives →
+    TrDefVal safety venv (.defnInfo v) ci' → ci'.WF venv →
+    venv.addConst v.name ci'.toVConstant = some env' →
+    (env'.addDefEq ci'.toDefEq).HasPrimitives
+
+/-- A helper to construct `PrimitiveResult` when `allow = false` (all fields vacuously true). -/
+def PrimitiveResult.false (checked : VEnv) (v : DefinitionVal) : PrimitiveResult checked v false where
+  safe h := nomatch h
+  no_level_params h := nomatch h
+  preserves h := nomatch h
+
+/-- A helper to construct `PrimitiveResult` when `allow = true`. -/
+def PrimitiveResult.true (checked : VEnv) (v : DefinitionVal) (h_safety : v.safety = .safe)
+    (h_lp : v.levelParams = []) (h_pres : ∀ {safety : DefinitionSafety} {venv env' : VEnv} {ci' : VDefVal},
+      checked ≤ venv → venv.WF →
+      venv.HasPrimitives →
+      TrDefVal safety venv (.defnInfo v) ci' → ci'.WF venv →
+      venv.addConst v.name ci'.toVConstant = some env' →
+      (env'.addDefEq ci'.toDefEq).HasPrimitives) :
+    PrimitiveResult checked v true where
+  safe _ := h_safety
+  no_level_params _ := h_lp
+  preserves _ := h_pres
+
+lemma preserves_hasPrimitives {checked v : DefinitionVal} {venv env' : VEnv} {ci' : VDefVal}
+    (h_checked_le : checked ≤ venv) (hp : venv.HasPrimitives)
+    (hadd : venv.addConst v.name ci'.toVConstant = some env') :
+    (env'.addDefEq ci'.toDefEq).HasPrimitives := by
+  have hle : venv ≤ env' := VEnv.addConst_le hadd
+  have h_addDefEq_le : venv.addDefEq ci'.toDefEq ≤ env'.addDefEq ci'.toDefEq :=
+    VEnv.addDefEq_mono hle
+  have h : (venv.addDefEq ci'.toDefEq).HasPrimitives := hp.addDefEq
+  refine {
+    bool := fun n => (h.bool n).mono h_addDefEq_le
+    boolFalse := fun n ci hn => (h.boolFalse n ci hn).mono h_addDefEq_le
+    boolTrue := fun n ci hn => (h.boolTrue n ci hn).mono h_addDefEq_le
+    nat := fun n => (h.nat n).mono h_addDefEq_le
+    natZero := fun n ci hn => (h.natZero n ci hn).mono h_addDefEq_le
+    natSucc := fun n ci hn => (h.natSucc n ci hn).mono h_addDefEq_le
+    natAdd := fun n hn' a b => (h.natAdd n hn' a b).mono h_addDefEq_le
+    natSub := fun n hn' a b => (h.natSub n hn' a b).mono h_addDefEq_le
+    natMul := fun n hn' a b => (h.natMul n hn' a b).mono h_addDefEq_le
+    natPow := fun n hn' a b => (h.natPow n hn' a b).mono h_addDefEq_le
+    natGcd := fun n hn' a b => (h.natGcd n hn' a b).mono h_addDefEq_le
+    natMod := fun n hn' a b => (h.natMod n hn' a b).mono h_addDefEq_le
+    natDiv := fun n hn' a b => (h.natDiv n hn' a b).mono h_addDefEq_le
+    natBEq := fun n hn' a b => (h.natBEq n hn' a b).mono h_addDefEq_le
+    natBLE := fun n hn' a b => (h.natBLE n hn' a b).mono h_addDefEq_le
+    natLAnd := fun n hn' a b => (h.natLAnd n hn' a b).mono h_addDefEq_le
+    natLOr := fun n hn' a b => (h.natLOr n hn' a b).mono h_addDefEq_le
+    natXor := fun n hn' a b => (h.natXor n hn' a b).mono h_addDefEq_le
+    natShiftLeft := fun n hn' a b => (h.natShiftLeft n hn' a b).mono h_addDefEq_le
+    natShiftRight := fun n hn' a b => (h.natShiftRight n hn' a b).mono h_addDefEq_le
+    charOfNat := fun n ci hn => (h.charOfNat n ci hn).mono h_addDefEq_le
+    stringOfList := fun n hn =>
+      let ⟨h1, h2, h3⟩ := h.stringOfList n hn
+      ⟨h1, h2.mono h_addDefEq_le, h3.mono h_addDefEq_le⟩
+  }
+
+/-- Verification boundary for Lean4Lean's syntactic primitive-definition recognizer. -/
+theorem checkPrimitiveDef.WF {env : Environment} {ves : VEnvs} (wf : ves.WF env)
+    (v : DefinitionVal) :
+    (Environment.checkPrimitiveDef v).WF (.mk' wf .safe v.levelParams) {} fun allow _ =>
+      PrimitiveResult (ves.venv .safe) v allow := by
+  let c : VContext := .mk' wf .safe v.levelParams
+  by_cases h_lp : v.levelParams = []
+  case pos =>
+    -- v.levelParams = [], so checkPrimitiveDef may return true for primitive names
+    unfold Environment.checkPrimitiveDef
+    by_cases h_safety : (v.safety == .safe) = true
+    · rw [if_pos h_safety]
+      refine (getEnv.WF (c := c) (s := {})).bind ?_
+      intro env' s' h_le ⟨h_env_eq, h_state_eq⟩
+      subst h_env_eq
+      subst h_state_eq
+      intro wf_s' a s'' h_eq
+      unfold Environment.checkPrimitiveDef at h_eq
+      simp [h_safety] at h_eq
+      have h_lp' : v.levelParams.isEmpty = true := by
+        simp [h_lp]
+      simp [h_lp'] at h_eq
+      cases v.name with
+      | ``Nat.add =>
+        cases h_eq with
+        | ok p =>
+          injection h_eq with h_a h_s
+          have ha : a = true := h_a.symm
+          subst ha
+          refine ⟨{}, rfl, .rfl, VState.WF.empty (c := c), ?_⟩
+          have h_safety_val : v.safety = .safe := by
+            simpa using h_safety
+          exact PrimitiveResult.true (ves.venv .safe) v h_safety_val h_lp
+            (preserves_hasPrimitives · wf.hasPrimitives ·)
+        | throw e =>
+          nomatch h_eq
+      | ``Nat.pred =>
+        cases h_eq with
+        | ok p =>
+          injection h_eq with h_a h_s
+          have ha : a = true := h_a.symm
+          subst ha
+          refine ⟨{}, rfl, .rfl, VState.WF.empty (c := c), ?_⟩
+          have h_safety_val : v.safety = .safe := by
+            simpa using h_safety
+          exact PrimitiveResult.true (ves.venv .safe) v h_safety_val h_lp
+            (preserves_hasPrimitives · wf.hasPrimitives ·)
+        | throw e =>
+          nomatch h_eq
+      | ``Nat.sub =>
+        cases h_eq with
+        | ok p =>
+          injection h_eq with h_a h_s
+          have ha : a = true := h_a.symm
+          subst ha
+          refine ⟨{}, rfl, .rfl, VState.WF.empty (c := c), ?_⟩
+          have h_safety_val : v.safety = .safe := by
+            simpa using h_safety
+          exact PrimitiveResult.true (ves.venv .safe) v h_safety_val h_lp
+            (preserves_hasPrimitives · wf.hasPrimitives ·)
+        | throw e =>
+          nomatch h_eq
+      | ``Nat.mul =>
+        cases h_eq with
+        | ok p =>
+          injection h_eq with h_a h_s
+          have ha : a = true := h_a.symm
+          subst ha
+          refine ⟨{}, rfl, .rfl, VState.WF.empty (c := c), ?_⟩
+          have h_safety_val : v.safety = .safe := by
+            simpa using h_safety
+          exact PrimitiveResult.true (ves.venv .safe) v h_safety_val h_lp
+            (preserves_hasPrimitives · wf.hasPrimitives ·)
+        | throw e =>
+          nomatch h_eq
+      | ``Nat.pow =>
+        cases h_eq with
+        | ok p =>
+          injection h_eq with h_a h_s
+          have ha : a = true := h_a.symm
+          subst ha
+          refine ⟨{}, rfl, .rfl, VState.WF.empty (c := c), ?_⟩
+          have h_safety_val : v.safety = .safe := by
+            simpa using h_safety
+          exact PrimitiveResult.true (ves.venv .safe) v h_safety_val h_lp
+            (preserves_hasPrimitives · wf.hasPrimitives ·)
+        | throw e =>
+          nomatch h_eq
+      | ``Nat.mod =>
+        cases h_eq with
+        | ok p =>
+          injection h_eq with h_a h_s
+          have ha : a = true := h_a.symm
+          subst ha
+          refine ⟨{}, rfl, .rfl, VState.WF.empty (c := c), ?_⟩
+          have h_safety_val : v.safety = .safe := by
+            simpa using h_safety
+          exact PrimitiveResult.true (ves.venv .safe) v h_safety_val h_lp
+            (preserves_hasPrimitives · wf.hasPrimitives ·)
+        | throw e =>
+          nomatch h_eq
+      | ``Nat.div =>
+        cases h_eq with
+        | ok p =>
+          injection h_eq with h_a h_s
+          have ha : a = true := h_a.symm
+          subst ha
+          refine ⟨{}, rfl, .rfl, VState.WF.empty (c := c), ?_⟩
+          have h_safety_val : v.safety = .safe := by
+            simpa using h_safety
+          exact PrimitiveResult.true (ves.venv .safe) v h_safety_val h_lp
+            (preserves_hasPrimitives · wf.hasPrimitives ·)
+        | throw e =>
+          nomatch h_eq
+      | ``Nat.gcd =>
+        cases h_eq with
+        | ok p =>
+          injection h_eq with h_a h_s
+          have ha : a = true := h_a.symm
+          subst ha
+          refine ⟨{}, rfl, .rfl, VState.WF.empty (c := c), ?_⟩
+          have h_safety_val : v.safety = .safe := by
+            simpa using h_safety
+          exact PrimitiveResult.true (ves.venv .safe) v h_safety_val h_lp
+            (preserves_hasPrimitives · wf.hasPrimitives ·)
+        | throw e =>
+          nomatch h_eq
+      | ``Nat.beq =>
+        cases h_eq with
+        | ok p =>
+          injection h_eq with h_a h_s
+          have ha : a = true := h_a.symm
+          subst ha
+          refine ⟨{}, rfl, .rfl, VState.WF.empty (c := c), ?_⟩
+          have h_safety_val : v.safety = .safe := by
+            simpa using h_safety
+          exact PrimitiveResult.true (ves.venv .safe) v h_safety_val h_lp
+            (preserves_hasPrimitives · wf.hasPrimitives ·)
+        | throw e =>
+          nomatch h_eq
+      | ``Nat.ble =>
+        cases h_eq with
+        | ok p =>
+          injection h_eq with h_a h_s
+          have ha : a = true := h_a.symm
+          subst ha
+          refine ⟨{}, rfl, .rfl, VState.WF.empty (c := c), ?_⟩
+          have h_safety_val : v.safety = .safe := by
+            simpa using h_safety
+          exact PrimitiveResult.true (ves.venv .safe) v h_safety_val h_lp
+            (preserves_hasPrimitives · wf.hasPrimitives ·)
+        | throw e =>
+          nomatch h_eq
+      | ``Nat.bitwise =>
+        cases h_eq with
+        | ok p =>
+          injection h_eq with h_a h_s
+          have ha : a = true := h_a.symm
+          subst ha
+          refine ⟨{}, rfl, .rfl, VState.WF.empty (c := c), ?_⟩
+          have h_safety_val : v.safety = .safe := by
+            simpa using h_safety
+          exact PrimitiveResult.true (ves.venv .safe) v h_safety_val h_lp
+            (preserves_hasPrimitives · wf.hasPrimitives ·)
+        | throw e =>
+          nomatch h_eq
+      | ``Nat.land =>
+        cases h_eq with
+        | ok p =>
+          injection h_eq with h_a h_s
+          have ha : a = true := h_a.symm
+          subst ha
+          refine ⟨{}, rfl, .rfl, VState.WF.empty (c := c), ?_⟩
+          have h_safety_val : v.safety = .safe := by
+            simpa using h_safety
+          exact PrimitiveResult.true (ves.venv .safe) v h_safety_val h_lp
+            (preserves_hasPrimitives · wf.hasPrimitives ·)
+        | throw e =>
+          nomatch h_eq
+      | ``Nat.lor =>
+        cases h_eq with
+        | ok p =>
+          injection h_eq with h_a h_s
+          have ha : a = true := h_a.symm
+          subst ha
+          refine ⟨{}, rfl, .rfl, VState.WF.empty (c := c), ?_⟩
+          have h_safety_val : v.safety = .safe := by
+            simpa using h_safety
+          exact PrimitiveResult.true (ves.venv .safe) v h_safety_val h_lp
+            (preserves_hasPrimitives · wf.hasPrimitives ·)
+        | throw e =>
+          nomatch h_eq
+      | ``Nat.xor =>
+        cases h_eq with
+        | ok p =>
+          injection h_eq with h_a h_s
+          have ha : a = true := h_a.symm
+          subst ha
+          refine ⟨{}, rfl, .rfl, VState.WF.empty (c := c), ?_⟩
+          have h_safety_val : v.safety = .safe := by
+            simpa using h_safety
+          exact PrimitiveResult.true (ves.venv .safe) v h_safety_val h_lp
+            (preserves_hasPrimitives · wf.hasPrimitives ·)
+        | throw e =>
+          nomatch h_eq
+      | ``Nat.shiftLeft =>
+        cases h_eq with
+        | ok p =>
+          injection h_eq with h_a h_s
+          have ha : a = true := h_a.symm
+          subst ha
+          refine ⟨{}, rfl, .rfl, VState.WF.empty (c := c), ?_⟩
+          have h_safety_val : v.safety = .safe := by
+            simpa using h_safety
+          exact PrimitiveResult.true (ves.venv .safe) v h_safety_val h_lp
+            (preserves_hasPrimitives · wf.hasPrimitives ·)
+        | throw e =>
+          nomatch h_eq
+      | ``Nat.shiftRight =>
+        cases h_eq with
+        | ok p =>
+          injection h_eq with h_a h_s
+          have ha : a = true := h_a.symm
+          subst ha
+          refine ⟨{}, rfl, .rfl, VState.WF.empty (c := c), ?_⟩
+          have h_safety_val : v.safety = .safe := by
+            simpa using h_safety
+          exact PrimitiveResult.true (ves.venv .safe) v h_safety_val h_lp
+            (preserves_hasPrimitives · wf.hasPrimitives ·)
+        | throw e =>
+          nomatch h_eq
+      | ``Char.ofNat =>
+        cases h_eq with
+        | ok p =>
+          injection h_eq with h_a h_s
+          have ha : a = true := h_a.symm
+          subst ha
+          refine ⟨{}, rfl, .rfl, VState.WF.empty (c := c), ?_⟩
+          have h_safety_val : v.safety = .safe := by
+            simpa using h_safety
+          exact PrimitiveResult.true (ves.venv .safe) v h_safety_val h_lp
+            (preserves_hasPrimitives · wf.hasPrimitives ·)
+        | throw e =>
+          nomatch h_eq
+      | ``String.ofList =>
+        cases h_eq with
+        | ok p =>
+          injection h_eq with h_a h_s
+          have ha : a = true := h_a.symm
+          subst ha
+          refine ⟨{}, rfl, .rfl, VState.WF.empty (c := c), ?_⟩
+          have h_safety_val : v.safety = .safe := by
+            simpa using h_safety
+          exact PrimitiveResult.true (ves.venv .safe) v h_safety_val h_lp
+            (preserves_hasPrimitives · wf.hasPrimitives ·)
+        | throw e =>
+          nomatch h_eq
+      | _ =>
+        simp at h_eq
+        injection h_eq with h_a h_s
+        rw [h_a.symm, h_s.symm]
+        refine ⟨{}, rfl, .rfl, VState.WF.empty (c := c), PrimitiveResult.false (ves.venv .safe) v⟩
+    · rw [if_neg h_safety]
+      refine M.WF.pure (s := {}) (a := false) ?_
+      exact PrimitiveResult.false (ves.venv .safe) v
+  case neg =>
+    -- v.levelParams ≠ [], so checkPrimitiveDef always returns false
+    have h_def : (Environment.checkPrimitiveDef v) = (pure false : M Bool) := by
+      simp [Environment.checkPrimitiveDef, h_lp]
+    rw [h_def]
+    refine M.WF.pure (s := {}) (a := false) ?_
+    exact PrimitiveResult.false (ves.venv .safe) v
+
+end Lean4Lean
