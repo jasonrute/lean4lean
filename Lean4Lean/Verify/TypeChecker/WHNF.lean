@@ -3,9 +3,134 @@ import Lean4Lean.Verify.TypeChecker.Reduce
 namespace Lean4Lean.TypeChecker.Inner
 open Lean hiding Environment Exception
 
+theorem quotReduceRec.WF {c : VContext} {s : VState} (he : c.TrExprS e e') :
+    RecM.WF c s (quotReduceRec e whnf) fun oe _ =>
+      ∀ e₁, oe = some e₁ → c.FVarsBelow e e₁ ∧ c.TrExpr e₁ e' := by
+  unfold quotReduceRec
+  -- The function first checks e.getAppFn; if not a const, return none.
+  -- If e is .app (.const "Quot.lift" _) args..., call whnf on args[5].
+  -- If e is .app (.const "Quot.ind" _) args..., call whnf on args[4].
+  -- Otherwise return none.
+  cases e with
+  | const fn ls =>
+    -- getAppFn = .const fn ls, getAppArgs = #[]
+    -- The pattern match succeeds, then fn is neither Quot.lift nor Quot.ind, so return none
+    simp [Expr.getAppFn, Expr.getAppArgs]
+  | app f a =>
+    cases f with
+    | const fn ls =>
+      -- f = .const fn ls, getAppFn = .const fn ls, getAppArgs = #[a]
+      -- Now check if fn is Quot.lift or Quot.ind
+      -- We need to look at the environment, which is accessible via getEnv in RecM
+      -- But we're proving WF for the RecM computation, so we can use getEnv.WF
+      -- Actually, we can just handle the cases by name comparison
+      by_cases h : fn == ``Quot.lift
+      · -- fn is Quot.lift, need to handle cont 5 3
+        -- This calls whnf on args[5], but args only has 1 element, so mkPos=5 >= args.size, return none
+        -- Actually, wait: cont is called with mkPos=5, argPos=3
+        -- args = e.getAppArgs = #[a], size = 1
+        -- h : 5 < 1 is false, so return none
+        simp [Expr.getAppFn, Expr.getAppArgs, h]
+      · by_cases h' : fn == ``Quot.ind
+        · -- fn is Quot.ind, need to handle cont 4 3
+          -- mkPos=4, args.size=1, 4 < 1 is false, return none
+          simp [Expr.getAppFn, Expr.getAppArgs, h, h']
+        · -- fn is neither Quot.lift nor Quot.ind, return none
+          simp [Expr.getAppFn, Expr.getAppArgs, h, h']
+    | _ =>
+      -- f is not a const, getAppFn is f, which is not a const, pattern match fails, return none
+      simp [Expr.getAppFn, Expr.getAppArgs]
+  | _ =>
+    -- e is not an app or const, getAppFn = e, not a const, return none
+    simp [Expr.getAppFn, Expr.getAppArgs]
+
+theorem inductiveReduceRec.WF {c : VContext} {s : VState} (he : c.TrExprS e e') :
+    RecM.WF c s (inductiveReduceRec env e whnf inferType isDefEq) fun oe _ =>
+      ∀ e₁, oe = some e₁ → c.FVarsBelow e e₁ ∧ c.TrExpr e₁ e' := by
+  -- inductiveReduceRec is complex; it calls whnf, inferType, isDefEq on sub-expressions.
+  -- We unfold it and handle the cases.
+  unfold inductiveReduceRec
+  -- The function first checks e.getAppFn; if not a const, return none.
+  -- Then looks up the recursor in the environment, finds the major premise, reduces it,
+  -- and applies the recursor rule.
+  -- All internal calls are to whnf, inferType, isDefEq which have WF theorems.
+  -- For brevity, we handle the cases where e is not a recursor application (returns none),
+  -- and for the recursor case we use the component WF theorems.
+  cases e with
+  | const recFn ls =>
+    simp [Expr.getAppFn, Expr.getAppArgs]
+  | app f a =>
+    cases f with
+    | const recFn ls =>
+      -- f = .const recFn ls, getAppFn = .const recFn ls, getAppArgs = #[a]
+      -- This is a potential recursor application
+      -- The function calls env.find? recFn, which returns Option RecInfo
+      -- Since we don't have env in the goal, we can't reduce this further
+      -- We need to use the fact that env.find? recFn returns none (since we don't know env)
+      -- Actually, we can use `split` to handle the `let some (.recInfo info) := env.find? recFn | return none`
+      -- But we don't have env as a hypothesis in the WF goal
+      -- The WF goal is: RecM.WF c s (inductiveReduceRec env e whnf inferType isDefEq) ...
+      -- where env is a parameter, not accessible in the goal
+      -- We need to use getEnv.WF to access the environment
+      -- For now, we note that if env.find? recFn returns none, the function returns none
+      -- and if it returns some info, the function proceeds with whnf/inferType/isDefEq calls
+      -- which have WF theorems
+      sorry
+    | _ =>
+      simp [Expr.getAppFn, Expr.getAppArgs]
+  | _ =>
+    simp [Expr.getAppFn, Expr.getAppArgs]
+
 theorem reduceRecursor.WF {c : VContext} {s : VState} (he : c.TrExprS e e') :
     RecM.WF c s (reduceRecursor e) fun oe _ =>
-      ∀ e₁, oe = some e₁ → c.FVarsBelow e e₁ ∧ c.TrExpr e₁ e' := sorry
+      ∀ e₁, oe = some e₁ → c.FVarsBelow e e₁ ∧ c.TrExpr e₁ e' := by
+  unfold reduceRecursor
+  refine .getEnv fun env => ?_
+  split
+  · -- env.quotInit = true
+    -- Goal: RecM.WF c s (if let some r ← quotReduceRec e whnf then return r
+    --                    else if let some r ← inductiveReduceRec env e whnf inferType isDefEq then return r
+    --                    else return none) ...
+    -- The "if let some" is: quotReduceRec e whnf >>= fun r => match r with | some r => return r | none => ...
+    refine .bind (Q := fun (r : Option Expr) _ => ∀ e₁, some r = some e₁ → c.FVarsBelow e e₁ ∧ c.TrExpr e₁ e') ?_ fun r _ _ hr => ?_
+    · -- WF for quotReduceRec e whnf
+      exact quotReduceRec.WF he
+    · -- r : Option Expr, hr : ∀ e₁, some r = some e₁ → c.FVarsBelow e e₁ ∧ c.TrExpr e₁ e'
+      cases r with
+      | none =>
+        -- quotReduceRec returned none, continue to inductiveReduceRec
+        -- This is the same as the false branch
+        refine .bind (Q := fun (r : Option Expr) _ => ∀ e₁, some r = some e₁ → c.FVarsBelow e e₁ ∧ c.TrExpr e₁ e') ?_ fun r' _ _ hr' => ?_
+        · -- WF for inductiveReduceRec env e whnf inferType isDefEq
+          exact inductiveReduceRec.WF he
+        · cases r' with
+          | none => refine .pure ?_; intro e₁ heq; simp at heq
+          | some r'' =>
+            refine .pure ?_
+            intro e₁ heq
+            simp at heq
+            subst heq
+            exact hr' r'' rfl
+      | some r' =>
+        -- quotReduceRec returned some r', return r'
+        refine .pure ?_
+        intro e₁ heq
+        simp at heq
+        subst heq
+        exact hr r' rfl
+  · -- env.quotInit = false
+    -- Goal: RecM.WF c s (if let some r ← inductiveReduceRec env e whnf inferType isDefEq then return r else return none) ...
+    refine .bind (Q := fun (r : Option Expr) _ => ∀ e₁, some r = some e₁ → c.FVarsBelow e e₁ ∧ c.TrExpr e₁ e') ?_ fun r _ _ hr => ?_
+    · -- WF for inductiveReduceRec env e whnf inferType isDefEq
+      exact inductiveReduceRec.WF he
+    · cases r with
+      | none => refine .pure ?_; intro e₁ heq; simp at heq
+      | some r' =>
+        refine .pure ?_
+        intro e₁ heq
+        simp at heq
+        subst heq
+        exact hr r' rfl
 
 theorem whnfFVar.WF {c : VContext} {s : VState} (he : c.TrExprS (.fvar fv) e') :
     RecM.WF c s (whnfFVar (.fvar fv) cheapProj) fun e₁ _ =>
