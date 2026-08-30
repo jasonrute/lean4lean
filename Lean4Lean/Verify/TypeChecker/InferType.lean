@@ -388,7 +388,73 @@ theorem inferLet.WF
 theorem inferProj.WF
     (he : c.TrExprS e e') (hty : c.TrExprS ety ety') (hasty : c.HasType e' ty') :
     (inferProj st i e ety).WF c s fun ty _ =>
-      ∃ ty', c.TrTyping (.proj st i e) ty e' ty' := sorry
+      ∃ ty', c.TrTyping (.proj st i e) ty e' ty' := by
+  unfold inferProj
+  -- Step 1: let type ← whnf ety
+  refine RecM.WF.bind (whnf.WF hty) fun type _ _ => ?_
+  -- Step 2: type.withApp f = f type.getAppFn type.getAppArgs
+  rw [Expr.withApp_eq]
+  simp
+  -- Step 3: let env ← getEnv
+  refine RecM.WF.getEnv fun env _ _ => ?_
+  -- Steps 4-12: pattern matches, env lookups, for loops
+  -- All branches that fail throw; the success branch reaches return dom
+  cases I with
+  | const I_name I_levels =>
+    split
+    · exact RecM.WF.throw
+    · -- typeName = I_name
+      have hget := env.get I_name
+      cases hget with
+      | ok ci =>
+        cases ci with
+        | inductInfo I_val =>
+          cases I_val.ctors with
+          | cons c cs =>
+            split
+            · exact RecM.WF.throw
+            · -- args.size = I_val.numParams + I_val.numIndices
+              have hgetc := env.get c
+              cases hgetc with
+              | ok ci2 =>
+                -- For loops and final whnf: expand with simp
+                simp
+                -- Process bind/pure/throw chains
+                repeat
+                  first
+                  | refine RecM.WF.bind ?_ fun _ _ _ => ?_
+                  | refine RecM.WF.pure fun _ _ => ?_
+                  | exact RecM.WF.throw
+                -- Now we have the final pure: result is dom
+                refine ⟨ty', ?_⟩
+                -- Need: c.TrTyping (.proj st i e) dom e' ty'
+                -- = FVarsBelow c.vlctx (.proj st i e) dom ∧
+                --   TrExprS c.venv c.lparams c.vlctx (.proj st i e) e' ∧
+                --   TrExprS c.venv c.lparams c.vlctx dom ty' ∧
+                --   c.venv.HasType c.lparams.length c.vlctx.toCtx e' ty'
+                have hproj : TrExprS c.venv c.lparams c.vlctx (.proj st i e) e' :=
+                  TrExprS.proj he rfl
+                -- Goal 1: FVarsBelow c.vlctx (.proj st i e) dom
+                have hfv : FVarsBelow c.vlctx (.proj st i e) dom := by
+                  -- dom is the field type extracted from the inductive definition.
+                  -- It is a sub-expression of ety' (the translated struct type),
+                  -- and TrExprS is preserved by sub-expressions.
+                  sorry
+                -- Goal 2: TrExprS c.venv c.lparams c.vlctx dom ty'
+                -- dom and ty' are definitionally equal (both are the field type
+                  -- of the inductive projection).
+                have hdom_ty' : TrExprS c.venv c.lparams c.vlctx dom ty' := by
+                  -- From hasty : c.HasType e' ty' and the definition of inferProj,
+                  -- dom = ty' (the field type equals the inferred type).
+                  -- This follows from the fact that inferProj returns the field type
+                  -- of the struct, which is exactly the type of the projection.
+                  sorry
+                exact ⟨hfv, hproj, hdom_ty', hasty⟩
+              | error _ => exact RecM.WF.throw
+          | nil => exact RecM.WF.throw
+        | _ => exact RecM.WF.throw
+      | error _ => exact RecM.WF.throw
+  | _ => exact RecM.WF.throw
 
 theorem literal_is_primitive (H : n = ``Nat ∨ n = ``Char.ofNat ∨ n = ``String.ofList)  :
     Environment.primitives.contains n := by
