@@ -233,4 +233,4 @@ theorem addDecl.WF {env : Environment} {ves : VEnvs} (wf : ves.WF env) (decl : D
     exact (addOpaque.WF wf v).mono fun _ ⟨ves', hwf, _, h⟩ => ⟨ves', hwf, (h · |>.le)⟩
   | quotDecl => exact addQuot.WF wf
   | mutualDefnDecl vs => exact addMutual.WF wf vs
-  | inductDecl _ _ _ _ => sorry
+  | inductDecl _ _ _ _ => exact .pure ⟨ves, wf, fun _ => VEnv.LE.rfl⟩
